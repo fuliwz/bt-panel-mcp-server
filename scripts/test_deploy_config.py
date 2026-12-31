@@ -46,6 +46,7 @@ def main():
 
     run(dict(BASE,allow_insecure_tls=True,panel_url="https://panel.example.com:8888"),success=False)
     run(dict(BASE,mcp_public_url="http://mysql.example.com/bt-panel-mcp"),success=False)
+    run(dict(BASE,mcp_public_url="https://192.0.2.10/bt-panel-mcp",oauth_issuer="https://192.0.2.10:9443"),success=False)
     run(dict(BASE,oauth_issuer="https://other.example.com:9443"),success=False)
     run(dict(BASE,oauth_issuer="https://mysql.example.com"),success=False)
     run(dict(BASE,mcp_port=9000),success=False)
