@@ -181,7 +181,7 @@ ensure_node22(){
   esac
   version="$(curl -fsSL https://nodejs.org/dist/index.json | python3 -c 'import json,sys; data=json.load(sys.stdin); print(next(x["version"] for x in data if x["version"].startswith("v22.") and x.get("lts")))' )"
   file="node-${version}-linux-${arch}.tar.xz"
-  mkdir -p /usr/local/lib/nodejs
+  install -d -o root -g root -m 755 /usr/local/lib/nodejs
   curl -fL --retry 3 "https://nodejs.org/dist/${version}/${file}" -o "/tmp/${file}"
   # Node.js may omit the version-pinned checksum path; use the official latest-v22.x release index.
   # The checksum line below must still match the exact versioned archive selected above.
@@ -299,6 +299,7 @@ PY
 log "检查独立服务账户与安装目录"
 if ! id baotamcp >/dev/null 2>&1; then useradd --system --home-dir "$APP_DIR" --shell /usr/sbin/nologin baotamcp; BAOTAMCP_USER_CREATED=1; fi
 if ! id authplane >/dev/null 2>&1; then useradd --system --home-dir "$DATA_DIR" --shell /usr/sbin/nologin authplane; AUTHPLANE_USER_CREATED=1; fi
+runuser -u baotamcp -- "$NODE_BIN" --version >/dev/null || die "Node.js 不可被 baotamcp 服务账户执行；请检查 /usr/local/lib/nodejs 的目录权限"
 mkdir -p "$APP_DIR/releases" "$ETC_DIR" "$DATA_DIR" "$LOG_DIR"
 chown -R baotamcp:baotamcp "$APP_DIR" "$LOG_DIR"
 chown -R authplane:authplane "$DATA_DIR"
