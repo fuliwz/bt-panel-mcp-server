@@ -75,17 +75,29 @@ export async function detectPanelVersion(refresh = false): Promise<PanelVersionI
   }
 }
 
-export function getConfiguredCompatibilityAllowlist(): string[] {
-  return (process.env.BT_COMPAT_API_ALLOWLIST || '')
-    .split(',')
-    .map(value => value.trim())
-    .filter(Boolean);
+export function getConfiguredCompatibilityAllowlist(panelVersion?: string): string[] {
+  const raw = process.env.BT_COMPAT_API_ALLOWLIST || '{}';
+  let configured: unknown;
+  try {
+    configured = JSON.parse(raw);
+  } catch {
+    throw new Error('BT_COMPAT_API_ALLOWLIST 必须是按精确面板版本映射 operation ID 数组的 JSON 对象');
+  }
+  if (!configured || typeof configured !== 'object' || Array.isArray(configured)) {
+    throw new Error('BT_COMPAT_API_ALLOWLIST 必须是 JSON 对象，例如 {"7.7.0":["site/AddSite"]}');
+  }
+  const list = (configured as Record<string, unknown>)[panelVersion || ''];
+  if (list === undefined) return [];
+  if (!Array.isArray(list) || list.some(item => typeof item !== 'string')) {
+    throw new Error(`BT_COMPAT_API_ALLOWLIST 中 ${panelVersion} 的值必须为字符串数组`);
+  }
+  return list as string[];
 }
 
 export function assertOperationAllowedForPanelVersion(
   operationId: string,
   version: PanelVersionInfo,
-  allowlist = getConfiguredCompatibilityAllowlist(),
+  allowlist?: string[],
 ): void {
   if (!version.detected) {
     if (process.env.BT_COMPAT_ALLOW_UNKNOWN_VERSION === 'true') return;
@@ -96,8 +108,11 @@ export function assertOperationAllowedForPanelVersion(
 
   // The embedded catalog is based on the v11.7.0 documentation/source snapshot.
   // Older versions require an explicit, administrator-maintained operation allowlist.
+  // The version probe itself is a successful read-only call and must remain available.
+  if (operationId === 'system/GetSystemTotal') return;
   const belowBaseline = version.major !== null && (version.major < 11 || (version.major === 11 && (version.minor ?? 0) < 7));
-  if (belowBaseline && !allowlist.includes(operationId)) {
+  const effectiveAllowlist = allowlist ?? getConfiguredCompatibilityAllowlist(version.version ?? undefined);
+  if (belowBaseline && !effectiveAllowlist.includes(operationId)) {
     throw new Error(
       `当前宝塔面板版本为 ${version.version}，低于 API 目录基线 v11.7.0。操作 ${operationId} 未加入 BT_COMPAT_API_ALLOWLIST，已阻止调用。请先在同版本测试环境验证该操作和参数，再将精确 operation ID 加入 allowlist。`,
     );
@@ -106,7 +121,7 @@ export function assertOperationAllowedForPanelVersion(
 
 export async function handleGetPanelCompatibility(input: GetPanelCompatibilityInput): Promise<string> {
   const version = await detectPanelVersion(input.refresh);
-  const allowlist = getConfiguredCompatibilityAllowlist();
+  const allowlist = getConfiguredCompatibilityAllowlist(version.version ?? undefined);
   return JSON.stringify({
     panel: version,
     api_catalog: {
