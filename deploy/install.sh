@@ -325,7 +325,6 @@ RELEASE="$APP_DIR/releases/$STAMP"
 mkdir -p "$RELEASE"
 git clone --depth 1 --branch "$BRANCH" "$REPO_URL" "$RELEASE/src"
 cd "$RELEASE/src"
-npm install --package-lock-only --ignore-scripts
 npm ci
 npm test
 mkdir -p "$RELEASE/app"
