@@ -100,6 +100,16 @@ async function main() {
       assert.equal(toolList.tools.length, 18);
       assert.ok(toolList.tools.some((tool) => tool.name === 'call_bt_api'));
 
+      for (const action of ['site/AddSite', 'site/SiteStart']) {
+        const risk = JSON.parse(textResult(await fullClient.callTool({
+          name: 'search_bt_api',
+          arguments: { query: action, include_parameters: true },
+        })));
+        const operation = risk.operations.find((item) => item.operation === action);
+        assert.ok(operation, `missing catalog action ${action}`);
+        assert.equal(operation.requires_confirmation, true, `${action} must require server confirmation`);
+      }
+
       const compatibility = JSON.parse(textResult(await fullClient.callTool({
         name: 'get_panel_compatibility',
         arguments: { refresh: true },
