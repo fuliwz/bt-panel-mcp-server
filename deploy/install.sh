@@ -359,6 +359,19 @@ AUTHPLANE_CLIENT_CREDENTIALS_ENABLED=false
 EOF
 chmod 640 "$ETC_DIR/authserver.env"
 chown root:authplane "$ETC_DIR/authserver.env"
+
+# AuthPlane's admin CLI opens its own storage directly; it does not call the
+# running Admin HTTP server. Always load the exact environment used by the
+# authserver systemd unit and run as its unprivileged service account.
+authcli() {
+  runuser -u authplane -- /bin/bash -c '
+    set -a
+    source "$1"
+    set +a
+    shift
+    exec /usr/local/bin/authserver "$@"
+  ' _ "$ETC_DIR/authserver.env" "$@"
+}
 cat > /etc/systemd/system/authserver.service <<EOF
 [Unit]
 Description=AuthPlane OAuth Authorization Server
@@ -415,10 +428,10 @@ print("OAuth discovery 验证通过：issuer、PKCE S256、CIMD 和 token authen
 PY
 # Persist the closed DCR policy in the database as well as the environment.
 # ChatGPT uses CIMD when advertised, so an open public registration endpoint is unnecessary.
-authserver admin dcr set --mode admin_only
+authcli admin dcr set --mode admin_only
 
 log "创建 AuthPlane Resource 与管理员（幂等检测）"
-authserver admin resource list --json > "$TMP/resources.json"
+authcli admin resource list --json > "$TMP/resources.json"
 if python3 - "$TMP/resources.json" "$MCP_URL" <<'PY'
 import json,sys
 data=json.load(open(sys.argv[1],encoding="utf-8"))
@@ -446,7 +459,7 @@ then
 else
   status=$?
   if [[ "$status" -eq 42 ]]; then
-    authserver admin resource create --backend-kind mint --slug baota-panel-mcp --display-name "Baota Panel MCP" --uri "$MCP_URL" --scopes 'tools/readonly||Read-only Baota tools' --scopes 'tools/manage||Full Baota management tools'
+    authcli admin resource create --backend-kind mint --slug baota-panel-mcp --display-name "Baota Panel MCP" --uri "$MCP_URL" --scopes 'tools/readonly||Read-only Baota tools' --scopes 'tools/manage||Full Baota management tools'
   else
     die "AuthPlane existing Resource could not be verified"
   fi
@@ -473,7 +486,7 @@ else
   status=$?
   if [[ "$status" -eq 42 ]]; then
     [[ -n "$ADMIN_PASSWORD" ]] || ADMIN_PASSWORD="$(openssl rand -base64 24 | tr -d '=+/\n' | cut -c1-28)"
-    authserver admin user create --email "$EMAIL" --password "$ADMIN_PASSWORD" --name "Baota MCP Admin" --role admin
+    authcli admin user create --email "$EMAIL" --password "$ADMIN_PASSWORD" --name "Baota MCP Admin" --role admin
     USER_CREATED=1
   else
     die "AuthPlane user list response is invalid"
