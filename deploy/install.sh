@@ -163,7 +163,7 @@ log "生成安全随机密钥"
 SESSION_SECRET="$(openssl rand -hex 32)"
 ADMIN_API_KEY="$(openssl rand -hex 32)"
 [[ -n "$ADMIN_PASSWORD" ]] || ADMIN_PASSWORD="$(openssl rand -base64 24 | tr -d '=+/\n' | cut -c1-28)"
-install -d -o baotamcp -g baotamcp -m 750 "$DATA_DIR/keys"
+install -d -o authplane -g authplane -m 750 "$DATA_DIR/keys"
 cat > "$ETC_DIR/authserver.env" <<EOF
 AUTHPLANE_SERVER_ISSUER=$ISSUER
 AUTHPLANE_SERVER_ADDRESS=127.0.0.1:$AUTH_PORT
@@ -177,14 +177,14 @@ AUTHPLANE_SESSION_SECURE=true
 AUTHPLANE_ADMIN_ENABLED=true
 AUTHPLANE_ADMIN_ADDRESS=127.0.0.1:$AUTH_ADMIN_PORT
 AUTHPLANE_ADMIN_API_KEY=$ADMIN_API_KEY
-AUTHPLANE_DCR_MODE=approved_redirects
+AUTHPLANE_DCR_MODE=admin_only
 AUTHPLANE_CIMD_ENABLED=true
 AUTHPLANE_DPOP_ENABLED=false
 AUTHPLANE_TOKEN_EXCHANGE_ENABLED=false
 AUTHPLANE_CLIENT_CREDENTIALS_ENABLED=false
 EOF
 chmod 640 "$ETC_DIR/authserver.env"
-chown root:baotamcp "$ETC_DIR/authserver.env"
+chown root:authplane "$ETC_DIR/authserver.env"
 cat > /etc/systemd/system/authserver.service <<EOF
 [Unit]
 Description=AuthPlane OAuth Authorization Server
