@@ -6,10 +6,12 @@ import { createMcpServer } from './server.js';
 
 const host=process.env.MCP_HOST||'127.0.0.1';
 const port=Number(process.env.MCP_PORT||'8100');
-const issuer=process.env.AUTHPLANE_ISSUER;
-const resource=process.env.AUTHPLANE_RESOURCE;
+const issuerEnv=process.env.AUTHPLANE_ISSUER;
+const resourceEnv=process.env.AUTHPLANE_RESOURCE;
+if(!issuerEnv||!resourceEnv) throw new Error('AUTHPLANE_ISSUER and AUTHPLANE_RESOURCE are required');
+const issuer: string = issuerEnv;
+const resource: string = resourceEnv;
 const mode=process.env.BT_MODE||'readonly';
-if(!issuer||!resource) throw new Error('AUTHPLANE_ISSUER and AUTHPLANE_RESOURCE are required');
 if(!['readonly','full'].includes(mode)) throw new Error('BT_MODE must be readonly or full');
 
 async function createAuthWithRetry(){
