@@ -68,3 +68,4 @@ jobs:
           bash -n deploy/install.sh
           bash -n deploy/uninstall.sh
           python3 -m py_compile deploy/patch_nginx.py
+          python3 scripts/test_patch_nginx.py
