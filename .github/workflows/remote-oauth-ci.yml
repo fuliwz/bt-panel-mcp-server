@@ -1,0 +1,42 @@
+name: Remote OAuth deployment validation
+
+on:
+  push:
+    branches:
+      - feature/remote-oauth-deploy
+  pull_request:
+    branches:
+      - master
+      - feature/remote-oauth-deploy
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Refresh lockfile for pinned OAuth dependencies
+        run: npm install --package-lock-only --ignore-scripts
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build and smoke test
+        run: npm test
+
+      - name: Check deployment scripts
+        run: |
+          bash -n deploy/install.sh
+          bash -n deploy/uninstall.sh
+          python3 -m py_compile deploy/patch_nginx.py
