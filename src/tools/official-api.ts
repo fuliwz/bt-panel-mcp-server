@@ -8,7 +8,7 @@ import {
 import { callBtApi } from '../bt-client.js';
 import { assertOperationAllowedForPanelVersion, detectPanelVersion } from './compatibility.js';
 
-const paramsSchema = z.record(z.unknown());
+const paramsSchema = z.record(z.string(), z.unknown());
 export const searchOfficialApiSchema = z.object({
   query: z.string().trim().optional(),
   module: z.string().trim().optional(),
