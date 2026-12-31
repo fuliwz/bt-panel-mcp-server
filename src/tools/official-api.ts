@@ -19,7 +19,7 @@ export const getOfficialApiOperationSchema = z.object({ operation: z.string().mi
 export const callOfficialApiSchema = z.object({
   operation: z.string().min(1),
   params: paramsSchema.default({}),
-  confirmation: z.string().optional().describe('仅高风险操作需要；须等于服务器环境变量 BT_CONFIRM_TOKEN'),
+  confirmation: z.string().optional().describe('所有 POST 请求及高风险操作必须提供；须等于服务器环境变量 BT_CONFIRM_TOKEN'),
 });
 export type SearchOfficialApiInput = z.infer<typeof searchOfficialApiSchema>;
 export type GetOfficialApiOperationInput = z.infer<typeof getOfficialApiOperationSchema>;
@@ -31,7 +31,9 @@ function getOperation(id: string): BtApiOperation {
   return op;
 }
 function highRisk(op: BtApiOperation): boolean {
-  if (op.method === 'GET') return false;
+  // Baota uses POST for both reads and writes. Do not infer safety from action names:
+  // any POST may mutate server state unless the protocol explicitly classifies it as GET.
+  if (op.method === 'POST') return true;
   return /delete|remove|drop|clear|purge|uninstall|restart|stop|upgrade|save|write|chmod|chown|kill|modify|set|update|edit|reset|rebuild|restore|import|revoke|disable/i.test(
     `${op.id} ${op.title} ${op.description}`,
   );
@@ -77,7 +79,7 @@ export async function handleCallOfficialApi(input: CallOfficialApiInput): Promis
   if (highRisk(op)) {
     const expected = process.env.BT_CONFIRM_TOKEN ?? '';
     if (expected.length < 24 || input.confirmation !== expected) {
-      throw new Error('High-risk operation blocked. Require a separate explicit approval and matching BT_CONFIRM_TOKEN confirmation.');
+      throw new Error('POST or high-risk API operation blocked. Require explicit approval and matching BT_CONFIRM_TOKEN confirmation.');
     }
   }
   const result = await callBtApi(op.method, op.path, { ...input.params, ...(op.action ? { action: op.action } : {}) });
