@@ -22,6 +22,7 @@ async function main() {
     resourcePath: '/bt-panel-mcp',
     mode: 'readonly',
     auth,
+    maxSessions: 1,
   });
   const server = createServer(app);
 
@@ -39,6 +40,14 @@ async function main() {
     const metadata = await fetch(`${baseUrl}${auth.protectedResourceMetadataPath}`);
     assert.equal(metadata.status, 200);
     assert.equal((await metadata.json()).resource, 'https://example.test/mcp');
+
+    const invalidBody = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{',
+    });
+    assert.equal(invalidBody.status, 400);
+    assert.deepEqual(await invalidBody.json(), { error: 'invalid_request_body' });
 
     const getWithoutSession = await fetch(endpoint, { method: 'GET' });
     assert.equal(getWithoutSession.status, 400);
@@ -60,6 +69,24 @@ async function main() {
       assert.equal(listed.tools.length, 12);
       assert.ok(listed.tools.some(tool => tool.name === 'get_panel_compatibility'));
       assert.equal(sessions.size, 1, 'one initialized MCP session should be registered');
+
+      const overLimit = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 2,
+          method: 'initialize',
+          params: {
+            protocolVersion: '2025-11-25',
+            capabilities: {},
+            clientInfo: { name: 'second-client', version: '1.0.0' },
+          },
+        }),
+      });
+      assert.equal(overLimit.status, 503);
+      assert.equal(overLimit.headers.get('retry-after'), '30');
+      assert.deepEqual(await overLimit.json(), { error: 'session_limit_reached' });
     } finally {
       await client.close();
     }
