@@ -1,0 +1,19 @@
+{
+  "panel_url": "https://127.0.0.1:8888",
+  "mcp_public_url": "https://mysql.2028ios.top/mcp",
+  "oauth_issuer": "https://mysql.2028ios.top:9443",
+  "nginx_conf": "/www/server/panel/vhost/nginx/baota-mysql-mcp-mysql.2028ios.top.conf",
+  "tls_cert": "/etc/letsencrypt/live/mysql.2028ios.top/fullchain.pem",
+  "tls_key": "/etc/letsencrypt/live/mysql.2028ios.top/privkey.pem",
+  "bt_mode": "readonly",
+  "allow_insecure_tls": true,
+  "mcp_host": "127.0.0.1",
+  "mcp_port": 8100,
+  "authplane_host": "127.0.0.1",
+  "authplane_port": 9000,
+  "authplane_admin_host": "127.0.0.1",
+  "authplane_admin_port": 9001,
+  "authplane_version": "0.2.5",
+  "admin_email": "CHANGE_ME",
+  "allowed_origins": []
+}
