@@ -1,0 +1,36 @@
+server:
+  issuer: ${OAUTH_ISSUER}
+  address: "127.0.0.1:9000"
+  allowed_origins: []
+storage:
+  driver: sqlite
+  sqlite:
+    path: /var/lib/baota-panel-mcp/authplane.db
+    wal: true
+signing:
+  algorithm: ES256
+  key_store: keyfile
+  key_path: /var/lib/baota-panel-mcp/keys
+session:
+  secret: ${AUTHPLANE_SESSION_SECRET}
+  secure: true
+  same_site: lax
+admin:
+  enabled: true
+  address: "127.0.0.1:9001"
+  api_key: ${AUTHPLANE_ADMIN_API_KEY}
+resources:
+  - slug: baota-panel-mcp
+    backend_kind: mint
+    name: Baota Panel MCP
+    uri: ${MCP_PUBLIC_URL}
+    scopes:
+      - name: tools/readonly
+        description: Read-only Baota panel operations
+      - name: tools/manage
+        description: Full Baota panel management operations
+dcr:
+  mode: approved_redirects
+oauth:
+  default_client_scope:
+    - tools/readonly
