@@ -37,7 +37,12 @@ s=json.load(open(sys.argv[2],encoding="utf-8"))
 v=c
 for p in sys.argv[3].split("."):
     v=v[p]
-print(v)
+if isinstance(v,bool):
+    print("true" if v else "false")
+elif v is None:
+    print("")
+else:
+    print(v)
 PY
 }
 secret(){ python3 - "$CONFIG" "$SECRETS" "$1" <<'PY'
