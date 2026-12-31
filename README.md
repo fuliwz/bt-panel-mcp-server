@@ -53,12 +53,13 @@ search_bt_api  ->  get_bt_api_operation  ->  call_bt_api
 | `get_app_logs` | 查找和读取 Laravel、ThinkPHP、Java、Node.js 等常见应用日志 |
 | `get_panel_logs` | 查询面板操作日志，用于审计与排障 |
 | `get_system_status` | 汇总 CPU、内存、磁盘、网络和系统负载 |
-| `read_file` | 读取服务器上的指定文件，可限制最后 N 行 |
+| `read_file` | 在允许的网站根目录、网站日志和虚拟主机目录中读取文件，可限制最后 N 行 |
 | `get_nginx_config` | 读取站点的 Nginx 虚拟主机配置 |
 | `list_domains` | 查询站点绑定的域名和端口 |
 | `list_backups` | 查询站点备份记录 |
 | `search_bt_api` | 搜索 369 个官方 API 操作，按模块、操作名或说明筛选 |
 | `get_bt_api_operation` | 返回一个官方操作的 HTTP 方法、路径、固定 action、必填参数与说明 |
+| `get_panel_compatibility` | 检测面板版本，报告 v11.7.0 API 目录基线及旧版接口白名单策略 |
 
 ### full 模式新增工具
 
@@ -125,6 +126,7 @@ search_bt_api  ->  get_bt_api_operation  ->  call_bt_api
 | `BT_API_KEY` | 是 | - | 宝塔 API 接口密钥；只放在 MCP 服务器环境变量中 |
 | `BT_MODE` | 否 | `readonly` | `readonly` 仅开放查询/目录工具；`full` 开放所有管理和官方 API 调用 |
 | `BT_ALLOW_INSECURE_TLS` | 否 | `false` | 仅在确认目标可信且无法配置有效证书时设为 `true`；生产环境应保持 TLS 校验开启 |
+| `BT_COMPAT_API_ALLOWLIST` | 否 | `{}` | 旧版面板逐项验证后的 JSON 白名单，按精确版本分组，例如 `{"7.7.0":["site/AddSite"]}` |
 
 安全入口、API 密钥、密码、Token、证书私钥和数据库凭据都不应写入自然语言提示词、URL、浏览器代码或 Git 仓库。
 
@@ -217,7 +219,7 @@ search_bt_api  ->  get_bt_api_operation  ->  call_bt_api
 - `call_bt_api` 只允许调用内置官方目录中的操作，不接受任意 URL、任意 HTTP 方法或用户自定义 `action`。
 - API 目录来自文档，不是目标主机的能力探测。某些 Docker、Java、反向代理、SSL 或商业插件接口在未安装时会失败。
 - HTTPS 默认验证服务端证书。自签名证书需要显式设置 `BT_ALLOW_INSECURE_TLS=true`，此时应确保访问网络可信。
-- API 接口可能随宝塔面板版本变更；每次面板大版本升级后，应先在测试环境验证关键调用。
+- API 目录以宝塔 v11.7.0 为基线。低于该版本的面板，通用 API 和高层 MCP 工具默认拒绝调用未加入 `BT_COMPAT_API_ALLOWLIST` 的底层操作；白名单按精确版本号分组，不能跨版本复用。先在同版本测试环境逐项验证路由、参数和结果。
 
 ## 常见问题
 
@@ -263,7 +265,7 @@ npm run build
 ## 技术栈
 
 - TypeScript
-- Node.js >= 20
+- Node.js >= 22
 - `@modelcontextprotocol/sdk`
 - 宝塔官方 API 文档目录生成器
 
