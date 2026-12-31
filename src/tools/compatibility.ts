@@ -129,7 +129,7 @@ export function assertOperationAllowedForPanelVersion(
 
 export async function handleGetPanelCompatibility(input: GetPanelCompatibilityInput): Promise<string> {
   const version = await detectPanelVersion(input.refresh);
-  const allowlist = getConfiguredCompatibilityAllowlist(version.version ?? undefined);
+  const allowlist = getConfiguredCompatibilityAllowlist(versionKey(version));
   return JSON.stringify({
     panel: version,
     api_catalog: {
