@@ -87,8 +87,9 @@ export function assertOperationAllowedForPanelVersion(
   allowlist = getConfiguredCompatibilityAllowlist(),
 ): void {
   if (!version.detected) {
+    if (process.env.BT_COMPAT_ALLOW_UNKNOWN_VERSION === 'true') return;
     throw new Error(
-      '无法识别宝塔面板版本，已阻止通用官方 API 调用。请先检查 GetSystemTotal 返回值；确认兼容后再设置 BT_COMPAT_ALLOW_UNKNOWN_VERSION=true。',
+      '无法识别宝塔面板版本，已阻止通用官方 API 调用。请先检查 GetSystemTotal 返回值；只有确认目标面板兼容后，才可显式设置 BT_COMPAT_ALLOW_UNKNOWN_VERSION=true。',
     );
   }
 
