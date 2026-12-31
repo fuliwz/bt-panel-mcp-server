@@ -17,6 +17,15 @@ for expected in (
     assert expected in source, f"Missing expected Node.js download logic: {expected}"
 assert "\\${" not in source, "Found escaped shell variable expansion in installer"
 
+# The installer runs with umask 077. The Node.js parent directory must still
+# be traversable by the dedicated baotamcp system user.
+assert "install -d -o root -g root -m 755 /usr/local/lib/nodejs" in source, (
+    "Node.js runtime directory must be explicitly installed with mode 0755"
+)
+assert 'runuser -u baotamcp -- "$NODE_BIN" --version' in source, (
+    "Installer must test Node.js execution as the MCP service account"
+)
+
 # AuthPlane SQLite migrations must run as the same unprivileged account as the
 # systemd service. Otherwise root creates a database the service cannot open.
 assert "need runuser" in source, "Installer must verify runuser is available"
