@@ -4,7 +4,13 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { createMcpHttpApp } from '../dist/http-app.js';
 
-const passAuth = (_req, _res, next) => next();
+const passAuth = (req, res, next) => {
+  if (req.headers['x-force-unauthorized'] === 'true') {
+    res.status(401).json({ error: 'unauthorized' });
+    return;
+  }
+  next();
+};
 const auth = {
   protectedResourceMetadataPath: '/.well-known/oauth-protected-resource/test',
   protectedResourceMetadataHandler: (_req, res) => res.json({ resource: 'https://example.test/mcp' }),
@@ -41,6 +47,14 @@ async function main() {
     assert.equal(metadata.status, 200);
     assert.equal((await metadata.json()).resource, 'https://example.test/mcp');
 
+    const unauthorizedMalformedBody = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-force-unauthorized': 'true' },
+      body: '{',
+    });
+    assert.equal(unauthorizedMalformedBody.status, 401);
+    assert.deepEqual(await unauthorizedMalformedBody.json(), { error: 'unauthorized' });
+
     const invalidBody = await fetch(endpoint, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
@@ -48,6 +62,14 @@ async function main() {
     });
     assert.equal(invalidBody.status, 400);
     assert.deepEqual(await invalidBody.json(), { error: 'invalid_request_body' });
+
+    const toolsBeforeInitialize = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
+    });
+    assert.equal(toolsBeforeInitialize.status, 400);
+    assert.deepEqual(await toolsBeforeInitialize.json(), { error: 'initialize_required' });
 
     const getWithoutSession = await fetch(endpoint, { method: 'GET' });
     assert.equal(getWithoutSession.status, 400);
