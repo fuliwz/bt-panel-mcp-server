@@ -75,6 +75,10 @@ async function main() {
   const legacyVersion = { version: '7.7.0', major: 7, minor: 7, patch: 0, detected: true, profile: 'legacy-pre-11' };
   assert.throws(() => assertOperationAllowedForPanelVersion('site/AddSite', legacyVersion, []), /未加入 BT_COMPAT_API_ALLOWLIST/);
   assert.doesNotThrow(() => assertOperationAllowedForPanelVersion('site/AddSite', legacyVersion, ['site/AddSite']));
+  const belowBaselineVersion = { version: '11.6.0', major: 11, minor: 6, patch: 0, detected: true, profile: 'below-catalog-baseline' };
+  assert.throws(() => assertOperationAllowedForPanelVersion('files/MvFile', belowBaselineVersion, []), /未加入 BT_COMPAT_API_ALLOWLIST/);
+  const baselineVersion = { version: '11.7.0', major: 11, minor: 7, patch: 0, detected: true, profile: 'catalog-baseline-or-newer' };
+  assert.doesNotThrow(() => assertOperationAllowedForPanelVersion('files/MvFile', baselineVersion, []));
   const mock = await startMockPanel();
   const panelUrl = `http://127.0.0.1:${mock.port}/security-entry`;
 
