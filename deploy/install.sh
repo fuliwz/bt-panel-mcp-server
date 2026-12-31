@@ -23,6 +23,7 @@ FAILED=1
 NGINX_CHANGED=0
 AUTH_WAS_INSTALLED=0
 MCP_WAS_INSTALLED=0
+TMP=""
 
 log(){ printf '\n[Baota MCP] %s\n' "$*"; }
 die(){ echo "[ERROR] $*" >&2; exit 1; }
@@ -48,6 +49,7 @@ PY
 }
 rollback(){
   rc=$?
+  [[ -n "$TMP" ]] && rm -rf "$TMP" || true
   if [[ $rc -ne 0 && $FAILED -eq 1 ]]; then
     log "部署失败，开始恢复"
     systemctl stop baota-panel-mcp.service 2>/dev/null || true
@@ -69,7 +71,40 @@ trap rollback EXIT
 [[ $EUID -eq 0 ]] || die "请使用 root 运行"
 [[ -f "$CONFIG" && -f "$SECRETS" ]] || die "请先复制 deploy/config.json.example 和 deploy/secrets.json.example 为 config.json / secrets.json"
 chmod 600 "$CONFIG" "$SECRETS"
-need python3; need curl; need tar; need sha256sum; need systemctl; need nginx; need git; need npm; need node
+need python3; need curl; need tar; need xz; need sha256sum; need systemctl; need nginx; need git; need openssl
+ensure_node22(){
+  local major=0 arch version file node_dir
+  if command -v node >/dev/null 2>&1; then
+    major="$(node -p 'Number(process.versions.node.split(".")[0])' 2>/dev/null || echo 0)"
+  fi
+  if [[ "$major" -ge 22 ]] && command -v npm >/dev/null 2>&1; then
+    log "Node.js $(node -v) 已满足要求"
+    return
+  fi
+  log "安装官方 Node.js 22 LTS"
+  case "$(uname -m)" in
+    x86_64|amd64) arch="x64" ;;
+    aarch64|arm64) arch="arm64" ;;
+    *) die "不支持的 Node.js 架构：$(uname -m)" ;;
+  esac
+  version="$(curl -fsSL https://nodejs.org/dist/index.json | python3 -c 'import json,sys; data=json.load(sys.stdin); print(next(x["version"] for x in data if x["version"].startswith("v22.") and x.get("lts")))' )"
+  file="node-${version}-linux-${arch}.tar.xz"
+  mkdir -p /usr/local/lib/nodejs
+  curl -fL --retry 3 "https://nodejs.org/dist/${version}/${file}" -o "/tmp/${file}"
+  curl -fL --retry 3 "https://nodejs.org/dist/${version}/SHASUMS256.txt" -o /tmp/node-shasums.txt
+  grep " ${file}$" /tmp/node-shasums.txt > /tmp/node-shasum-selected.txt || die "Node.js SHA256 项目不存在"
+  (cd /tmp && sha256sum -c node-shasum-selected.txt)
+  tar -xJf "/tmp/${file}" -C /usr/local/lib/nodejs
+  node_dir="/usr/local/lib/nodejs/node-${version}-linux-${arch}"
+  [[ -x "${node_dir}/bin/node" && -x "${node_dir}/bin/npm" ]] || die "Node.js 安装文件不完整"
+  ln -sfn "${node_dir}/bin/node" /usr/local/bin/node
+  ln -sfn "${node_dir}/bin/npm" /usr/local/bin/npm
+  ln -sfn "${node_dir}/bin/npx" /usr/local/bin/npx
+  hash -r
+  node -v
+  npm -v
+}
+ensure_node22
 
 python3 - "$CONFIG" "$SECRETS" <<'PY'
 import json,sys
@@ -105,9 +140,6 @@ if [[ "$PANEL_URL" == https://127.0.0.1* || "$PANEL_URL" == https://localhost* ]
 else
   [[ "$ALLOW_INSECURE" != true ]] || die "公网宝塔地址不允许关闭 TLS 验证"
 fi
-
-NODE_MAJOR="$(node -p 'Number(process.versions.node.split(".")[0])')"
-[[ "$NODE_MAJOR" -ge 22 ]] || die "需要 Node.js 22+，当前：$(node -v)。请先安装 Node.js 22 LTS。"
 
 log "建立备份"
 mkdir -p "$BACKUP_ROOT" "$BACKUP" "$ETC_DIR" "$DATA_DIR" "$LOG_DIR"
@@ -151,7 +183,6 @@ case "$ARCH" in
   *) die "当前固定 AuthPlane 校验值仅覆盖 x86_64；不猜测其他架构二进制的校验值：$ARCH" ;;
 esac
 TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"; rollback' EXIT
 curl -fL --retry 3 --retry-delay 2 "https://github.com/AuthPlane/authserver/releases/download/v${AUTH_VERSION}/${ASSET}" -o "$TMP/authserver.tgz"
 echo "$SHA  $TMP/authserver.tgz" | sha256sum -c -
 tar -xzf "$TMP/authserver.tgz" -C "$TMP"
