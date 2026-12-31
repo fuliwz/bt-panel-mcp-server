@@ -136,12 +136,13 @@ if isinstance(result,dict) and result.get("status") is False: raise SystemExit("
 print("宝塔 API 可达，返回 JSON。")
 PY
 
-log "检查服务账户与安装目录"
+log "检查独立服务账户与安装目录"
 if ! id baotamcp >/dev/null 2>&1; then useradd --system --home-dir "$APP_DIR" --shell /usr/sbin/nologin baotamcp; fi
+if ! id authplane >/dev/null 2>&1; then useradd --system --home-dir "$DATA_DIR" --shell /usr/sbin/nologin authplane; fi
 mkdir -p "$APP_DIR/releases" "$ETC_DIR" "$DATA_DIR" "$LOG_DIR"
-chown -R baotamcp:baotamcp "$APP_DIR" "$DATA_DIR" "$LOG_DIR"
-chmod 750 "$APP_DIR" "$APP_DIR/releases" "$DATA_DIR" "$LOG_DIR"
-chmod 750 "$ETC_DIR"
+chown -R baotamcp:baotamcp "$APP_DIR" "$LOG_DIR"
+chown -R authplane:authplane "$DATA_DIR"
+chmod 750 "$APP_DIR" "$APP_DIR/releases" "$DATA_DIR" "$LOG_DIR" "$ETC_DIR"
 
 log "安装固定 AuthPlane v$AUTH_VERSION 并校验 SHA256"
 ARCH="$(uname -m)"
