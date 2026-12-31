@@ -302,8 +302,9 @@ for i in $(seq 1 20); do
   sleep 1
 done
 [[ -s "$BACKUP/prm.json" ]] || { journalctl -u baota-panel-mcp -n 100 --no-pager > "$BACKUP/mcp-journal.txt"; die "MCP PRM metadata 未就绪"; }
-curl -fsS "https://127.0.0.1:$AUTH_PORT/.well-known/oauth-authorization-server" >/dev/null 2>&1 || true
-curl -fsS --resolve "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["oauth_issuer"].split("//")[1].split(":")[0])' "$CONFIG"):$((10#$AUTH_PORT))":127.0.0.1 "https://$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["oauth_issuer"].split("//")[1].split(":")[0])' "$CONFIG"):$AUTH_PORT/.well-known/oauth-authorization-server" >/dev/null || die "公网 OAuth 9443 入口检查失败"
+ISSUER_HOST="$(python3 -c 'import json,sys;from urllib.parse import urlparse;print(urlparse(json.load(open(sys.argv[1]))["oauth_issuer"]).hostname)' "$CONFIG")"
+ISSUER_PORT="$(python3 -c 'import json,sys;from urllib.parse import urlparse;print(urlparse(json.load(open(sys.argv[1]))["oauth_issuer"]).port or 443)' "$CONFIG")"
+curl -fsS --resolve "$ISSUER_HOST:$ISSUER_PORT:127.0.0.1" "$ISSUER/.well-known/oauth-authorization-server" >/dev/null || die "OAuth issuer HTTPS 入口检查失败"
 
 mkdir -p /root
 cat > /root/baota-panel-mcp-credentials.txt <<EOF
