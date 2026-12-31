@@ -144,7 +144,7 @@ async function main() {
     assert.match(mock.requests[1].url, /page=1/);
     assert.match(mock.requests[1].url, /request_token=/);
     assert.equal(mock.requests[2].method, 'POST');
-    assert.match(mock.requests[2].body, /action=GetSystemTotal/);
+    assert.match(mock.requests[2].url, /action=GetSystemTotal/);
     assert.equal(mock.requests[3].method, 'POST');
     assert.match(mock.requests[3].body, /action=MvFile/);
     assert.match(mock.requests[3].body, /sfile=%2Fsource/);
@@ -169,7 +169,7 @@ async function main() {
 
       const blocked = await blockedClient.callTool({ name: 'list_sites', arguments: {} });
       assert.equal(blocked.isError, true);
-      assert.match(textResult(blocked), /data\\/getData/);
+      assert.ok(textResult(blocked).includes('data/getData'));
       assert.equal(legacyMock.requests.length, 1, 'legacy operation must be blocked before the API request');
     } finally {
       await blockedClient.close();
