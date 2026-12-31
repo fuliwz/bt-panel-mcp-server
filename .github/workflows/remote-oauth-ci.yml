@@ -65,5 +65,6 @@ jobs:
         run: |
           bash -n deploy/install.sh
           bash -n deploy/uninstall.sh
-          python3 -m py_compile deploy/patch_nginx.py
+          python3 -m py_compile deploy/patch_nginx.py deploy/validate_config.py
           python3 scripts/test_patch_nginx.py
+          python3 scripts/test_deploy_config.py
