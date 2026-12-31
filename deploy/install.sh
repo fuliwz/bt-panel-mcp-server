@@ -114,11 +114,16 @@ import json,re,sys
 for p in sys.argv[1:]:
     with open(p,encoding="utf-8") as f: json.load(f)
 config=json.load(open(sys.argv[1],encoding="utf-8"))
-items=config.get("legacy_api_allowlist", [])
-if not isinstance(items,list) or any(not isinstance(x,str) or not re.fullmatch(r"[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)+",x) for x in items):
-    raise SystemExit("legacy_api_allowlist 必须是由精确 operation ID 组成的 JSON 字符串数组")
-if len(items)!=len(set(items)):
-    raise SystemExit("legacy_api_allowlist 不允许重复 operation ID")
+items=config.get("legacy_api_allowlist", {})
+if not isinstance(items,dict):
+    raise SystemExit("legacy_api_allowlist 必须是对象，按精确面板版本映射 operation ID 数组")
+for version, operations in items.items():
+    if not isinstance(version,str) or not re.fullmatch(r"\\d+\\.\\d+\\.\\d+",version):
+        raise SystemExit("legacy_api_allowlist 的键必须是完整版本号，例如 7.7.0")
+    if not isinstance(operations,list) or any(not isinstance(x,str) or not re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+",x) for x in operations):
+        raise SystemExit(f"legacy_api_allowlist[{version}] 必须是精确 operation ID 字符串数组")
+    if len(operations)!=len(set(operations)):
+        raise SystemExit(f"legacy_api_allowlist[{version}] 不允许重复 operation ID")
 PY
 
 PANEL_URL="$(json panel_url)"
@@ -134,7 +139,7 @@ MCP_PORT="$(json mcp_port)"
 AUTH_PORT="$(json authplane_port)"
 AUTH_ADMIN_PORT="$(json authplane_admin_port)"
 ALLOWED_ORIGINS="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(",".join(d.get("allowed_origins", [])))' "$CONFIG")"
-LEGACY_API_ALLOWLIST="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(",".join(d.get("legacy_api_allowlist", [])))' "$CONFIG")"
+LEGACY_API_ALLOWLIST="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(json.dumps(d.get("legacy_api_allowlist", {}),separators=(",",":")))' "$CONFIG")"
 API_KEY="$(secret baota_api_key)"
 ADMIN_PASSWORD="$(secret auth_admin_password)"
 
@@ -298,7 +303,7 @@ uri=resource.get("uri") or resource.get("resource_uri")
 if uri!=sys.argv[2]: raise SystemExit("Existing AuthPlane Resource URI mismatch; refusing automatic reuse.")
 scopes=resource.get("scopes") or []
 names={item.get("name") if isinstance(item,dict) else item for item in scopes}
-if names and not {"tools/readonly","tools/manage"}.issubset(names): raise SystemExit("Existing AuthPlane Resource scope mismatch.")
+if not {"tools/readonly","tools/manage"}.issubset(names): raise SystemExit("Existing AuthPlane Resource scope mismatch or missing scopes.")
 PY
 then
   log "复用已验证的 AuthPlane Resource"
@@ -310,7 +315,7 @@ else
     die "AuthPlane existing Resource could not be verified"
   fi
 fi
-authserver admin user list > "$TMP/users.txt" 2>&1 || true
+authserver admin user list > "$TMP/users.txt" 2>&1 || die "无法读取 AuthPlane 管理员列表；为避免重复创建或跳过账号校验，停止部署"
 if ! grep -Fq "$EMAIL" "$TMP/users.txt"; then
   authserver admin user create --email "$EMAIL" --password "$ADMIN_PASSWORD" --name "Baota MCP Admin" --role admin
 fi
