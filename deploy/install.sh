@@ -183,7 +183,9 @@ ensure_node22(){
   file="node-${version}-linux-${arch}.tar.xz"
   mkdir -p /usr/local/lib/nodejs
   curl -fL --retry 3 "https://nodejs.org/dist/${version}/${file}" -o "/tmp/${file}"
-  curl -fL --retry 3 "https://nodejs.org/dist/${version}/SHASUMS256.txt" -o /tmp/node-shasums.txt
+  # Node.js may omit the version-pinned checksum path; use the official latest-v22.x release index.
+  # The checksum line below must still match the exact versioned archive selected above.
+  curl -fL --retry 3 "https://nodejs.org/download/release/latest-v22.x/SHASUMS256.txt" -o /tmp/node-shasums.txt
   grep " ${file}$" /tmp/node-shasums.txt > /tmp/node-shasum-selected.txt || die "Node.js SHA256 项目不存在"
   (cd /tmp && sha256sum -c node-shasum-selected.txt)
   tar -xJf "/tmp/${file}" -C /usr/local/lib/nodejs
