@@ -1,0 +1,320 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+umask 077
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+CONFIG="${ROOT}/deploy/config.json"
+SECRETS="${ROOT}/deploy/secrets.json"
+APP_DIR="/opt/baota-panel-mcp"
+ETC_DIR="/etc/baota-panel-mcp"
+DATA_DIR="/var/lib/baota-panel-mcp"
+LOG_DIR="/var/log/baota-panel-mcp"
+BACKUP_ROOT="/root/baota-panel-mcp-backups"
+STAMP="$(date +%Y%m%d-%H%M%S)"
+BACKUP="${BACKUP_ROOT}/${STAMP}"
+AUTH_VERSION="0.2.5"
+AUTH_SHA256="4546bd26f9e436d06ed95d36fb1b9323a2fd0cfbc1bb14a32224b3bda2fb1331"
+AUTH_ASSET="authserver_${AUTH_VERSION}_linux_amd64.tar.gz"
+REPO_URL="https://github.com/fuliwz/bt-panel-mcp-server.git"
+BRANCH="feature/remote-oauth-deploy"
+NGINX_MARKER_BEGIN="# BEGIN BAOTA PANEL MCP REMOTE"
+NGINX_MARKER_END="# END BAOTA PANEL MCP REMOTE"
+FAILED=1
+NGINX_CHANGED=0
+AUTH_WAS_INSTALLED=0
+MCP_WAS_INSTALLED=0
+
+log(){ printf '\n[Baota MCP] %s\n' "$*"; }
+die(){ echo "[ERROR] $*" >&2; exit 1; }
+need(){ command -v "$1" >/dev/null 2>&1 || die "缺少命令：$1"; }
+json(){ python3 - "$CONFIG" "$SECRETS" "$1" <<'PY'
+import json,sys
+c=json.load(open(sys.argv[1],encoding="utf-8"))
+s=json.load(open(sys.argv[2],encoding="utf-8"))
+v=c
+for p in sys.argv[3].split("."):
+    v=v[p]
+print(v)
+PY
+}
+secret(){ python3 - "$CONFIG" "$SECRETS" "$1" <<'PY'
+import json,sys
+s=json.load(open(sys.argv[2],encoding="utf-8"))
+v=s
+for p in sys.argv[3].split("."):
+    v=v[p]
+print(v)
+PY
+}
+rollback(){
+  rc=$?
+  if [[ $rc -ne 0 && $FAILED -eq 1 ]]; then
+    log "部署失败，开始恢复"
+    systemctl stop baota-panel-mcp.service 2>/dev/null || true
+    systemctl stop authserver.service 2>/dev/null || true
+    if [[ -f "$BACKUP/nginx.conf" && $NGINX_CHANGED -eq 1 ]]; then
+      cp -a "$BACKUP/nginx.conf" "$(json nginx_conf)"
+      nginx -t && systemctl reload nginx || true
+    fi
+    if [[ -d "$BACKUP/app" ]]; then
+      rm -rf "$APP_DIR"
+      cp -a "$BACKUP/app" "$APP_DIR"
+    fi
+    log "回滚完成。备份：$BACKUP"
+  fi
+  exit "$rc"
+}
+trap rollback EXIT
+
+[[ $EUID -eq 0 ]] || die "请使用 root 运行"
+[[ -f "$CONFIG" && -f "$SECRETS" ]] || die "请先复制 deploy/config.json.example 和 deploy/secrets.json.example 为 config.json / secrets.json"
+chmod 600 "$CONFIG" "$SECRETS"
+need python3; need curl; need tar; need sha256sum; need systemctl; need nginx; need git; need npm; need node
+
+python3 - "$CONFIG" "$SECRETS" <<'PY'
+import json,sys
+for p in sys.argv[1:]:
+    with open(p,encoding="utf-8") as f: json.load(f)
+PY
+
+PANEL_URL="$(json panel_url)"
+MCP_URL="$(json mcp_public_url)"
+ISSUER="$(json oauth_issuer)"
+NGINX_CONF="$(json nginx_conf)"
+CERT="$(json tls_cert)"
+KEY="$(json tls_key)"
+MODE="$(json bt_mode)"
+EMAIL="$(json admin_email)"
+ALLOW_INSECURE="$(json allow_insecure_tls)"
+MCP_PORT="$(json mcp_port)"
+AUTH_PORT="$(json authplane_port)"
+AUTH_ADMIN_PORT="$(json authplane_admin_port)"
+API_KEY="$(secret baota_api_key)"
+ADMIN_PASSWORD="$(secret auth_admin_password)"
+
+[[ "$PANEL_URL" == https://* ]] || die "宝塔 API 必须使用 HTTPS"
+[[ "$MCP_URL" == https://*/mcp ]] || die "mcp_public_url 必须以 https:// 开头并以 /mcp 结尾"
+[[ "$ISSUER" == https://* ]] || die "oauth_issuer 必须使用 HTTPS"
+[[ "$MODE" == readonly || "$MODE" == full ]] || die "bt_mode 只能是 readonly/full"
+[[ "$API_KEY" != CHANGE_ME && -n "$API_KEY" ]] || die "请在 secrets.json 填写宝塔 API Key"
+[[ "$EMAIL" != CHANGE_ME && "$EMAIL" == *@* ]] || die "请在 config.json 填写 admin_email"
+[[ -f "$CERT" && -f "$KEY" ]] || die "TLS 证书或私钥不存在"
+[[ -f "$NGINX_CONF" ]] || die "指定的 Nginx vhost 不存在：$NGINX_CONF"
+if [[ "$PANEL_URL" == https://127.0.0.1* || "$PANEL_URL" == https://localhost* ]]; then
+  [[ "$ALLOW_INSECURE" == true ]] || die "本机自签名证书需显式 allow_insecure_tls=true"
+else
+  [[ "$ALLOW_INSECURE" != true ]] || die "公网宝塔地址不允许关闭 TLS 验证"
+fi
+
+NODE_MAJOR="$(node -p 'Number(process.versions.node.split(".")[0])')"
+[[ "$NODE_MAJOR" -ge 22 ]] || die "需要 Node.js 22+，当前：$(node -v)。请先安装 Node.js 22 LTS。"
+
+log "建立备份"
+mkdir -p "$BACKUP_ROOT" "$BACKUP" "$ETC_DIR" "$DATA_DIR" "$LOG_DIR"
+chmod 700 "$BACKUP_ROOT" "$BACKUP" "$ETC_DIR" "$DATA_DIR"
+cp -a "$NGINX_CONF" "$BACKUP/nginx.conf"
+[[ -d "$APP_DIR" ]] && cp -a "$APP_DIR" "$BACKUP/app" || true
+[[ -d "$DATA_DIR" ]] && tar -czf "$BACKUP/data.tgz" -C /var/lib baota-panel-mcp 2>/dev/null || true
+
+log "检测宝塔 API（只读签名请求）"
+python3 - "$PANEL_URL" "$API_KEY" "$ALLOW_INSECURE" <<'PY'
+import hashlib,sys,time,urllib.request,urllib.parse,ssl,json
+base,key,insecure=sys.argv[1:]
+t=int(time.time())
+token=hashlib.md5((str(t)+hashlib.md5(key.encode()).hexdigest()).encode()).hexdigest()
+data=urllib.parse.urlencode({"request_time":t,"request_token":token}).encode()
+url=base.split("/",3)
+origin=url[0]+"//"+url[2]
+ctx=ssl._create_unverified_context() if insecure=="true" and "127.0.0.1" in origin or insecure=="true" and "localhost" in origin else ssl.create_default_context()
+req=urllib.request.Request(origin+"/system?action=GetSystemTotal",data=data,headers={"Content-Type":"application/x-www-form-urlencoded"})
+try:
+    with urllib.request.urlopen(req,context=ctx,timeout=15) as r: payload=r.read()
+except Exception as e: raise SystemExit(f"宝塔 API 连接失败：{e}")
+try: result=json.loads(payload)
+except Exception: raise SystemExit("宝塔 API 返回非 JSON")
+if isinstance(result,dict) and result.get("status") is False: raise SystemExit("宝塔 API 拒绝请求："+str(result.get("msg") or result))
+print("宝塔 API 可达，返回 JSON。")
+PY
+
+log "检查服务账户与安装目录"
+if ! id baotamcp >/dev/null 2>&1; then useradd --system --home-dir "$APP_DIR" --shell /usr/sbin/nologin baotamcp; fi
+mkdir -p "$APP_DIR/releases" "$ETC_DIR" "$DATA_DIR" "$LOG_DIR"
+chown -R baotamcp:baotamcp "$APP_DIR" "$DATA_DIR" "$LOG_DIR"
+chmod 750 "$APP_DIR" "$APP_DIR/releases" "$DATA_DIR" "$LOG_DIR"
+chmod 750 "$ETC_DIR"
+
+log "安装固定 AuthPlane v$AUTH_VERSION 并校验 SHA256"
+ARCH="$(uname -m)"
+case "$ARCH" in
+  x86_64|amd64) ASSET="authserver_${AUTH_VERSION}_linux_amd64.tar.gz"; SHA="$AUTH_SHA256" ;;
+  *) die "当前固定 AuthPlane 校验值仅覆盖 x86_64；不猜测其他架构二进制的校验值：$ARCH" ;;
+esac
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"; rollback' EXIT
+curl -fL --retry 3 --retry-delay 2 "https://github.com/AuthPlane/authserver/releases/download/v${AUTH_VERSION}/${ASSET}" -o "$TMP/authserver.tgz"
+echo "$SHA  $TMP/authserver.tgz" | sha256sum -c -
+tar -xzf "$TMP/authserver.tgz" -C "$TMP"
+install -m 0755 "$TMP/authserver" /usr/local/bin/authserver
+authserver version | grep -F "$AUTH_VERSION" >/dev/null || die "AuthPlane 版本校验不匹配"
+AUTH_WAS_INSTALLED=1
+
+log "生成安全随机密钥"
+SESSION_SECRET="$(openssl rand -hex 32)"
+ADMIN_API_KEY="$(openssl rand -hex 32)"
+[[ -n "$ADMIN_PASSWORD" ]] || ADMIN_PASSWORD="$(openssl rand -base64 24 | tr -d '=+/\n' | cut -c1-28)"
+install -d -o baotamcp -g baotamcp -m 750 "$DATA_DIR/keys"
+cat > "$ETC_DIR/authserver.env" <<EOF
+AUTHPLANE_SERVER_ISSUER=$ISSUER
+AUTHPLANE_SERVER_ADDRESS=127.0.0.1:$AUTH_PORT
+AUTHPLANE_STORAGE_DRIVER=sqlite
+AUTHPLANE_STORAGE_SQLITE_PATH=$DATA_DIR/authplane.db
+AUTHPLANE_SIGNING_ALGORITHM=ES256
+AUTHPLANE_SIGNING_KEY_STORE=keyfile
+AUTHPLANE_SIGNING_KEY_PATH=$DATA_DIR/keys
+AUTHPLANE_SESSION_SECRET=$SESSION_SECRET
+AUTHPLANE_SESSION_SECURE=true
+AUTHPLANE_ADMIN_ENABLED=true
+AUTHPLANE_ADMIN_ADDRESS=127.0.0.1:$AUTH_ADMIN_PORT
+AUTHPLANE_ADMIN_API_KEY=$ADMIN_API_KEY
+AUTHPLANE_DCR_MODE=approved_redirects
+AUTHPLANE_CIMD_ENABLED=true
+AUTHPLANE_DPOP_ENABLED=false
+AUTHPLANE_TOKEN_EXCHANGE_ENABLED=false
+AUTHPLANE_CLIENT_CREDENTIALS_ENABLED=false
+EOF
+chmod 640 "$ETC_DIR/authserver.env"
+chown root:baotamcp "$ETC_DIR/authserver.env"
+cat > /etc/systemd/system/authserver.service <<EOF
+[Unit]
+Description=AuthPlane OAuth Authorization Server
+After=network-online.target
+Wants=network-online.target
+[Service]
+Type=simple
+User=baotamcp
+Group=baotamcp
+EnvironmentFile=$ETC_DIR/authserver.env
+ExecStart=/usr/local/bin/authserver serve
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=$DATA_DIR
+UMask=0077
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl daemon-reload
+authserver migrate
+systemctl enable --now authserver
+
+log "等待 AuthPlane 健康"
+for i in $(seq 1 40); do
+  if curl -fsS "http://127.0.0.1:$AUTH_PORT/health" >/dev/null; then break; fi
+  sleep 1
+done
+curl -fsS "http://127.0.0.1:$AUTH_PORT/.well-known/oauth-authorization-server" > "$BACKUP/auth-metadata.json" || die "AuthPlane metadata 未就绪"
+
+log "创建 AuthPlane Resource 与管理员（幂等检测）"
+authserver admin resource list --json > "$TMP/resources.json"
+if ! grep -q 'baota-panel-mcp' "$TMP/resources.json"; then
+  authserver admin resource create --backend-kind mint --slug baota-panel-mcp --display-name "Baota Panel MCP" --uri "$MCP_URL" --scopes 'tools/readonly||Read-only Baota tools' --scopes 'tools/manage||Full Baota management tools'
+fi
+authserver admin user list > "$TMP/users.txt" 2>&1 || true
+if ! grep -Fq "$EMAIL" "$TMP/users.txt"; then
+  authserver admin user create --email "$EMAIL" --password "$ADMIN_PASSWORD" --name "Baota MCP Admin" --role admin
+fi
+
+log "构建项目（Node.js / TypeScript）"
+RELEASE="$APP_DIR/releases/$STAMP"
+mkdir -p "$RELEASE"
+git clone --depth 1 --branch "$BRANCH" "$REPO_URL" "$RELEASE/src"
+cd "$RELEASE/src"
+npm install --package-lock-only --ignore-scripts
+npm ci
+npm test
+mkdir -p "$RELEASE/app"
+cp -a package.json package-lock.json tsconfig.json src dist "$RELEASE/app/"
+chown -R baotamcp:baotamcp "$RELEASE"
+ln -sfn "$RELEASE/src" "$APP_DIR/current"
+
+log "写入 MCP 服务环境"
+cat > "$ETC_DIR/server.env" <<EOF
+BT_PANEL_URL=$PANEL_URL
+BT_API_KEY=$API_KEY
+BT_ALLOW_INSECURE_TLS=$ALLOW_INSECURE
+BT_MODE=$MODE
+BT_CONFIRM_TOKEN=$(openssl rand -hex 32)
+MCP_HOST=127.0.0.1
+MCP_PORT=$MCP_PORT
+AUTHPLANE_ISSUER=$ISSUER
+AUTHPLANE_RESOURCE=$MCP_URL
+EOF
+chmod 640 "$ETC_DIR/server.env"
+chown root:baotamcp "$ETC_DIR/server.env"
+
+cat > /etc/systemd/system/baota-panel-mcp.service <<EOF
+[Unit]
+Description=Baota Panel MCP Remote Server
+After=network-online.target authserver.service
+Requires=authserver.service
+Wants=network-online.target
+[Service]
+Type=simple
+User=baotamcp
+Group=baotamcp
+WorkingDirectory=$APP_DIR/current/src
+EnvironmentFile=$ETC_DIR/server.env
+ExecStart=/usr/bin/node $APP_DIR/current/src/dist/http.js
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=$LOG_DIR
+UMask=0077
+[Install]
+WantedBy=multi-user.target
+EOF
+systemctl daemon-reload
+systemctl enable --now baota-panel-mcp
+MCP_WAS_INSTALLED=1
+
+log "更新 Nginx（带 marker，先备份，nginx -t 失败自动还原）"
+python3 "$ROOT/deploy/patch_nginx.py" --conf "$NGINX_CONF" --domain "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["mcp_public_url"].split("/")[2].split(":")[0])' "$CONFIG")" --cert "$CERT" --key "$KEY" --auth-port "$AUTH_PORT" --mcp-port "$MCP_PORT" --issuer-port "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["oauth_issuer"].split(":")[-1])' "$CONFIG")"
+NGINX_CHANGED=1
+nginx -t
+systemctl reload nginx
+
+log "验证服务端口和元数据"
+systemctl is-active --quiet authserver || die "AuthPlane 服务未运行"
+systemctl is-active --quiet baota-panel-mcp || die "MCP 服务未运行"
+for i in $(seq 1 20); do
+  if curl -fsS "http://127.0.0.1:$MCP_PORT/.well-known/oauth-protected-resource/mcp" > "$BACKUP/prm.json"; then break; fi
+  sleep 1
+done
+[[ -s "$BACKUP/prm.json" ]] || { journalctl -u baota-panel-mcp -n 100 --no-pager > "$BACKUP/mcp-journal.txt"; die "MCP PRM metadata 未就绪"; }
+curl -fsS "https://127.0.0.1:$AUTH_PORT/.well-known/oauth-authorization-server" >/dev/null 2>&1 || true
+curl -fsS --resolve "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["oauth_issuer"].split("//")[1].split(":")[0])' "$CONFIG"):$((10#$AUTH_PORT))":127.0.0.1 "https://$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["oauth_issuer"].split("//")[1].split(":")[0])' "$CONFIG"):$AUTH_PORT/.well-known/oauth-authorization-server" >/dev/null || die "公网 OAuth 9443 入口检查失败"
+
+mkdir -p /root
+cat > /root/baota-panel-mcp-credentials.txt <<EOF
+Baota Panel MCP
+OAuth issuer: $ISSUER
+MCP resource: $MCP_URL
+AuthPlane Admin email: $EMAIL
+AuthPlane Admin password: $ADMIN_PASSWORD
+AuthPlane Admin API key: $ADMIN_API_KEY
+MCP high-risk confirmation token: 已单独保存在 $ETC_DIR/server.env
+EOF
+chmod 600 /root/baota-panel-mcp-credentials.txt
+FAILED=0
+log "安装完成"
+echo "MCP URL: $MCP_URL"
+echo "OAuth Issuer: $ISSUER"
+echo "管理凭据：/root/baota-panel-mcp-credentials.txt"
+echo "默认模式：$MODE"
+echo "公网仅需 443 和 9443；不要开放 8100/9000/9001/3306。"
