@@ -53,7 +53,7 @@ for command in (
     "authcli admin user create",
 ):
     assert command in source, f"AuthPlane CLI call must use service config: {command}"
-assert not re.search(r"(?m)^\\s*authserver admin ", source), (
+assert not re.search(r"(?m)^\s*authserver admin ", source), (
     "Found an AuthPlane admin CLI call bypassing the service environment"
 )
 
