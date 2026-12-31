@@ -46,11 +46,14 @@ def main():
     ap.add_argument("--key", required=True)
     ap.add_argument("--auth-port", type=int, default=9000)
     ap.add_argument("--mcp-port", type=int, default=8100)
+    ap.add_argument("--mcp-path", default="/bt-panel-mcp")
     ap.add_argument("--issuer-port", type=int, default=9443)
     args = ap.parse_args()
 
     if not re.fullmatch(r"[A-Za-z0-9.-]+", args.domain):
         raise SystemExit("Invalid domain")
+    if not re.fullmatch(r"/[A-Za-z0-9._~-]+", args.mcp_path):
+        raise SystemExit("MCP path must be a single safe path segment")
     path = Path(args.conf)
     if not path.is_file():
         raise SystemExit(f"Nginx vhost not found: {path}")
@@ -76,7 +79,7 @@ def main():
 
     start, end, block = matches[0]
     if re.search(
-        r"location\s*=\s*/mcp\s*\{|location\s+\^~\s+/\.well-known/oauth-protected-resource/",
+        rf"location\s*=\s*{re.escape(args.mcp_path)}\s*\{{|location\s+\^~\s+/\.well-known/oauth-protected-resource/",
         block,
     ):
         raise SystemExit(
@@ -85,8 +88,8 @@ def main():
 
     mcp_block = f"""
     {BEGIN}
-    location = /mcp {{
-        proxy_pass http://127.0.0.1:{args.mcp_port}/mcp;
+    location = {args.mcp_path} {{
+        proxy_pass http://127.0.0.1:{args.mcp_port}{args.mcp_path};
         proxy_http_version 1.1;
         proxy_buffering off;
         proxy_read_timeout 300s;
