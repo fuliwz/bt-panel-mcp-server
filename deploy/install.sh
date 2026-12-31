@@ -106,6 +106,8 @@ ensure_node22(){
   npm -v
 }
 ensure_node22
+NODE_BIN="$(command -v node)"
+[[ -x "$NODE_BIN" ]] || die "Node.js 二进制不可执行：$NODE_BIN"
 
 python3 - "$CONFIG" "$SECRETS" <<'PY'
 import json,sys
@@ -126,6 +128,7 @@ MCP_PORT="$(json mcp_port)"
 AUTH_PORT="$(json authplane_port)"
 AUTH_ADMIN_PORT="$(json authplane_admin_port)"
 ALLOWED_ORIGINS="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(",".join(d.get("allowed_origins", [])))' "$CONFIG")"
+LEGACY_API_ALLOWLIST="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(",".join(d.get("legacy_api_allowlist", [])))' "$CONFIG")"
 API_KEY="$(secret baota_api_key)"
 ADMIN_PASSWORD="$(secret auth_admin_password)"
 
@@ -326,6 +329,8 @@ BT_API_KEY=$API_KEY
 BT_ALLOW_INSECURE_TLS=$ALLOW_INSECURE
 BT_MODE=$MODE
 BT_CONFIRM_TOKEN=$CONFIRM_TOKEN
+BT_COMPAT_API_ALLOWLIST=$LEGACY_API_ALLOWLIST
+BT_COMPAT_ALLOW_UNKNOWN_VERSION=false
 MCP_HOST=127.0.0.1
 MCP_PORT=$MCP_PORT
 AUTHPLANE_ISSUER=$ISSUER
@@ -346,7 +351,7 @@ User=baotamcp
 Group=baotamcp
 WorkingDirectory=$APP_DIR/current
 EnvironmentFile=$ETC_DIR/server.env
-ExecStart=/usr/bin/node $APP_DIR/current/dist/http.js
+ExecStart=$NODE_BIN $APP_DIR/current/dist/http.js
 Restart=on-failure
 RestartSec=3
 NoNewPrivileges=true
