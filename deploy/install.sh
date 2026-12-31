@@ -150,6 +150,7 @@ rollback(){
 trap rollback EXIT
 
 [[ $EUID -eq 0 ]] || die "请使用 root 运行"
+command -v flock >/dev/null 2>&1 || die "缺少命令：flock"
 exec 9>/run/lock/baota-panel-mcp-install.lock
 flock -n 9 || die "检测到另一个宝塔 MCP 安装/更新任务正在运行"
 [[ -f "$CONFIG" && -f "$SECRETS" ]] || die "请先复制 deploy/config.json.example 和 deploy/secrets.json.example 为 config.json / secrets.json"
