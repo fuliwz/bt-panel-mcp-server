@@ -3,3 +3,7 @@ dist/
 *.env
 .env
 *.cookie
+
+# Local deployment credentials (never commit)
+deploy/config.json
+deploy/secrets.json
