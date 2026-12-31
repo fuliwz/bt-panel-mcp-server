@@ -75,6 +75,11 @@ export async function detectPanelVersion(refresh = false): Promise<PanelVersionI
   }
 }
 
+function versionKey(version: PanelVersionInfo): string | undefined {
+  if (!version.detected || version.major === null || version.minor === null) return undefined;
+  return `${version.major}.${version.minor}.${version.patch ?? 0}`;
+}
+
 export function getConfiguredCompatibilityAllowlist(panelVersion?: string): string[] {
   const raw = process.env.BT_COMPAT_API_ALLOWLIST || '{}';
   let configured: unknown;
@@ -88,8 +93,11 @@ export function getConfiguredCompatibilityAllowlist(panelVersion?: string): stri
   }
   const list = (configured as Record<string, unknown>)[panelVersion || ''];
   if (list === undefined) return [];
-  if (!Array.isArray(list) || list.some(item => typeof item !== 'string')) {
-    throw new Error(`BT_COMPAT_API_ALLOWLIST 中 ${panelVersion} 的值必须为字符串数组`);
+  if (!Array.isArray(list) || list.some(item => typeof item !== 'string' || !/^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/.test(item))) {
+    throw new Error(`BT_COMPAT_API_ALLOWLIST 中 ${panelVersion} 的值必须是精确 operation ID 字符串数组`);
+  }
+  if (new Set(list).size !== list.length) {
+    throw new Error(`BT_COMPAT_API_ALLOWLIST 中 ${panelVersion} 不允许重复 operation ID`);
   }
   return list as string[];
 }
@@ -111,7 +119,7 @@ export function assertOperationAllowedForPanelVersion(
   // The version probe itself is a successful read-only call and must remain available.
   if (operationId === 'system/GetSystemTotal') return;
   const belowBaseline = version.major !== null && (version.major < 11 || (version.major === 11 && (version.minor ?? 0) < 7));
-  const effectiveAllowlist = allowlist ?? getConfiguredCompatibilityAllowlist(version.version ?? undefined);
+  const effectiveAllowlist = allowlist ?? getConfiguredCompatibilityAllowlist(versionKey(version));
   if (belowBaseline && !effectiveAllowlist.includes(operationId)) {
     throw new Error(
       `当前宝塔面板版本为 ${version.version}，低于 API 目录基线 v11.7.0。操作 ${operationId} 未加入 BT_COMPAT_API_ALLOWLIST，已阻止调用。请先在同版本测试环境验证该操作和参数，再将精确 operation ID 加入 allowlist。`,
