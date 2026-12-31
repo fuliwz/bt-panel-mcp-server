@@ -12,7 +12,7 @@
 |---|---|---|
 | 站点诊断 | 列出站点、读取 Nginx/应用/面板日志、查询网站域名与备份 | readonly / full |
 | 服务器观测 | CPU、内存、磁盘、网络、系统负载与面板操作日志 | readonly / full |
-| 文件与配置读取 | 读取任意指定文件、查看站点 Nginx 配置、按行数截取大日志 | readonly / full |
+| 文件与配置读取 | 在网站根目录、网站日志和虚拟主机目录允许范围内读取文件；查看 Nginx 配置和日志 | readonly / full |
 | 网站生命周期 | 创建、启停、删除站点，设置备注和到期时间，查询 PHP 版本和目录保护状态 | full |
 | 域名与备份 | 绑定/解绑域名，列出、创建和删除网站备份 | full |
 | 文件与 Nginx 写入 | 保存网站文件或 Nginx 配置 | full |
@@ -53,7 +53,7 @@ search_bt_api  ->  get_bt_api_operation  ->  call_bt_api
 | `get_app_logs` | 查找和读取 Laravel、ThinkPHP、Java、Node.js 等常见应用日志 |
 | `get_panel_logs` | 查询面板操作日志，用于审计与排障 |
 | `get_system_status` | 汇总 CPU、内存、磁盘、网络和系统负载 |
-| `read_file` | 在允许的网站根目录、网站日志和虚拟主机目录中读取文件，可限制最后 N 行 |
+| `read_file` | 在允许的网站根目录、网站日志和虚拟主机目录中读取文件，可限制最后 N 行；拒绝敏感路径与符号链接越权 |
 | `get_nginx_config` | 读取站点的 Nginx 虚拟主机配置 |
 | `list_domains` | 查询站点绑定的域名和端口 |
 | `list_backups` | 查询站点备份记录 |
@@ -242,6 +242,12 @@ search_bt_api  ->  get_bt_api_operation  ->  call_bt_api
 **full 模式有什么风险**
 
 它可以修改站点、配置、文件、数据库、证书、容器和系统服务。对生产环境应保持备份、先读取现状、执行后独立验证，并保留回滚内容。
+
+## 远程 HTTP / OAuth 部署
+
+本分支额外提供 Streamable HTTP + AuthPlane OAuth 远程部署方式（Node.js >=22）。一键部署配置、OAuth Resource、只读默认模式、端口和证书要求、旧版宝塔兼容白名单及卸载说明见 [远程部署指南](./deploy/README.zh-CN.md)。
+
+默认远程 MCP 地址按配置使用 `/bt-panel-mcp`，OAuth Issuer 使用独立 TLS 端口（示例为 `:9443`）。内部 MCP/AuthPlane 端口只绑定 loopback；不要将 8100/9000/9001 或数据库端口直接暴露公网。远程部署首次以 readonly 模式启动。
 
 ## 本地开发与目录更新
 
