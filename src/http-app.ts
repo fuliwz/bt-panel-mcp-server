@@ -75,7 +75,7 @@ export function createMcpHttpApp({ resourcePath, mode, auth, maxSessions = 100 }
     const status = typeof candidate?.status === 'number' && [400, 413, 415].includes(candidate.status)
       ? candidate.status
       : 400;
-    process.stderr.write(`Rejected malformed MCP HTTP body: ${typeof candidate?.message === 'string' ? candidate.message : 'unknown parser error'}\\n`);
+    process.stderr.write(`Rejected malformed MCP HTTP body: ${typeof candidate?.message === 'string' ? candidate.message : 'unknown parser error'}\n`);
     if (!res.headersSent) res.status(status).json({ error: 'invalid_request_body' });
   });
 
