@@ -15,5 +15,8 @@
   "bt_mode": "readonly",
   "allow_insecure_tls": true,
   "admin_email": "CHANGE_ME",
-  "allowed_origins": []
+  "allowed_origins": [
+    "https://chatgpt.com",
+    "https://chat.openai.com"
+  ]
 }
