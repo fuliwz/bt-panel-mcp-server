@@ -1,6 +1,6 @@
 {
   "panel_url": "https://127.0.0.1:8888",
-  "mcp_public_url": "https://mysql.2028ios.top/mcp",
+  "mcp_public_url": "https://mysql.2028ios.top/bt-panel-mcp",
   "oauth_issuer": "https://mysql.2028ios.top:9443",
   "nginx_conf": "/www/server/panel/vhost/nginx/baota-mysql-mcp-mysql.2028ios.top.conf",
   "tls_cert": "/etc/letsencrypt/live/mysql.2028ios.top/fullchain.pem",
