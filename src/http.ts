@@ -36,7 +36,7 @@ app.use(express.json({limit:'2mb'}));
 app.get(auth.protectedResourceMetadataPath,auth.protectedResourceMetadataHandler);
 const sessions=new Map<string,StreamableHTTPServerTransport>();
 
-app.all('/mcp',auth.bearerAuth,async(req,res)=>{
+app.all(resourcePath,auth.bearerAuth,async(req,res)=>{
   try{
     const sessionId=req.headers['mcp-session-id'] as string|undefined;
     let transport=sessionId?sessions.get(sessionId):undefined;
@@ -54,6 +54,6 @@ app.all('/mcp',auth.bearerAuth,async(req,res)=>{
     if(!res.headersSent) res.status(500).json({error:'internal_error'});
   }
 });
-app.listen(port,host,()=>process.stderr.write(`Baota MCP listening on http://${host}:${port}/mcp mode=${mode}\n`));
+app.listen(port,host,()=>process.stderr.write(`Baota MCP listening on http://${host}:${port}${resourcePath} mode=${mode}\n`));
 process.on('SIGTERM',()=>process.exit(0));
 process.on('SIGINT',()=>process.exit(0));
