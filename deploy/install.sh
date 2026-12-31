@@ -345,14 +345,16 @@ UMask=0077
 WantedBy=multi-user.target
 EOF
 systemctl daemon-reload
-systemctl enable --now baota-panel-mcp
-MCP_WAS_INSTALLED=1
 
 log "更新 Nginx（带 marker，先备份，nginx -t 失败自动还原）"
-python3 "$ROOT/deploy/patch_nginx.py" --conf "$NGINX_CONF" --domain "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["mcp_public_url"].split("/")[2].split(":")[0])' "$CONFIG")" --cert "$CERT" --key "$KEY" --auth-port "$AUTH_PORT" --mcp-port "$MCP_PORT" --issuer-port "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["oauth_issuer"].split(":")[-1])' "$CONFIG")"
 NGINX_CHANGED=1
+python3 "$ROOT/deploy/patch_nginx.py" --conf "$NGINX_CONF" --domain "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["mcp_public_url"].split("/")[2].split(":")[0])' "$CONFIG")" --cert "$CERT" --key "$KEY" --auth-port "$AUTH_PORT" --mcp-port "$MCP_PORT" --issuer-port "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["oauth_issuer"].split(":")[-1])' "$CONFIG")"
 nginx -t
 systemctl reload nginx
+
+log "OAuth 9443 已就绪，启动 MCP 服务"
+systemctl enable --now baota-panel-mcp
+MCP_WAS_INSTALLED=1
 
 log "验证服务端口和元数据"
 systemctl is-active --quiet authserver || die "AuthPlane 服务未运行"
