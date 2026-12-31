@@ -13,7 +13,8 @@ BACKUP_ROOT="/root/baota-panel-mcp-backups"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 BACKUP="${BACKUP_ROOT}/${STAMP}"
 AUTH_VERSION="0.2.5"
-AUTH_SHA256="4546bd26f9e436d06ed95d36fb1b9323a2fd0cfbc1bb14a32224b3bda2fb1331"
+AUTH_SHA256_AMD64="4546bd26f9e436d06ed95d36fb1b9323a2fd0cfbc1bb14a32224b3bda2fb1331"
+AUTH_SHA256_ARM64="dc0ca35a96f82c0779c29fdae93d13a90a72b5ec5987c9319b8e576e8e6ebf33"
 AUTH_ASSET="authserver_${AUTH_VERSION}_linux_amd64.tar.gz"
 REPO_URL="https://github.com/fuliwz/bt-panel-mcp-server.git"
 BRANCH="feature/remote-oauth-deploy"
@@ -124,6 +125,7 @@ ALLOW_INSECURE="$(json allow_insecure_tls)"
 MCP_PORT="$(json mcp_port)"
 AUTH_PORT="$(json authplane_port)"
 AUTH_ADMIN_PORT="$(json authplane_admin_port)"
+ALLOWED_ORIGINS="$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(",".join(d.get("allowed_origins", [])))' "$CONFIG")"
 API_KEY="$(secret baota_api_key)"
 ADMIN_PASSWORD="$(secret auth_admin_password)"
 
@@ -179,8 +181,9 @@ chmod 750 "$APP_DIR" "$APP_DIR/releases" "$DATA_DIR" "$LOG_DIR" "$ETC_DIR"
 log "安装固定 AuthPlane v$AUTH_VERSION 并校验 SHA256"
 ARCH="$(uname -m)"
 case "$ARCH" in
-  x86_64|amd64) ASSET="authserver_${AUTH_VERSION}_linux_amd64.tar.gz"; SHA="$AUTH_SHA256" ;;
-  *) die "当前固定 AuthPlane 校验值仅覆盖 x86_64；不猜测其他架构二进制的校验值：$ARCH" ;;
+  x86_64|amd64) ASSET="authserver_${AUTH_VERSION}_linux_amd64.tar.gz"; SHA="$AUTH_SHA256_AMD64" ;;
+  aarch64|arm64) ASSET="authserver_${AUTH_VERSION}_linux_arm64.tar.gz"; SHA="$AUTH_SHA256_ARM64" ;;
+  *) die "当前固定 AuthPlane 版本不支持的架构：$ARCH" ;;
 esac
 TMP="$(mktemp -d)"
 curl -fL --retry 3 --retry-delay 2 "https://github.com/AuthPlane/authserver/releases/download/v${AUTH_VERSION}/${ASSET}" -o "$TMP/authserver.tgz"
@@ -198,6 +201,7 @@ install -d -o authplane -g authplane -m 750 "$DATA_DIR/keys"
 cat > "$ETC_DIR/authserver.env" <<EOF
 AUTHPLANE_SERVER_ISSUER=$ISSUER
 AUTHPLANE_SERVER_ADDRESS=127.0.0.1:$AUTH_PORT
+AUTHPLANE_SERVER_ALLOWED_ORIGINS=$ALLOWED_ORIGINS
 AUTHPLANE_STORAGE_DRIVER=sqlite
 AUTHPLANE_STORAGE_SQLITE_PATH=$DATA_DIR/authplane.db
 AUTHPLANE_SIGNING_ALGORITHM=ES256
