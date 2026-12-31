@@ -21,7 +21,13 @@
 1. 复制 `deploy/config.json.example` 为 `deploy/config.json`。
 2. 复制 `deploy/secrets.json.example` 为 `deploy/secrets.json`。
 3. 填写面板 URL、安全入口、宝塔 API Key、管理员邮箱。
-4. 默认 `legacy_api_allowlist: []`，先不要填写未经验证的接口。
+4. 默认 `legacy_api_allowlist: {}`。只有在同版本面板逐项验证请求、参数和结果后，才按精确面板版本添加允许项，例如：
+```json
+"legacy_api_allowlist": {
+  "7.7.0": ["site/AddSite", "data/getData"]
+}
+```
+不同面板版本必须分开配置；不支持通配符，不要把一个版本的验证结果套用到另一个版本。
 5. 运行：`sudo bash deploy/install.sh`。
 
 安装器会检查 Nginx vhost、证书、systemd、端口及宝塔 API 连通性；创建隔离的 authplane / baotamcp 服务账户；下载固定版本 AuthPlane 并校验 SHA256；创建 OAuth Resource 与管理员；构建项目；配置 Nginx；最后检查服务与 OAuth 元数据。
@@ -33,9 +39,9 @@
 
 - `get_panel_compatibility` 会调用只读的 `GetSystemTotal`，从响应的 `version` 字段识别面板版本。
 - 检测到低于 v11.7.0 的面板时，通用 `call_bt_api` 默认拒绝调用目录接口，避免把新版本 API 误当作旧版已支持接口。
-- 需要先在同版本测试面板逐项验证请求路由、参数和响应，再把精确的操作 ID 写入 `legacy_api_allowlist`，例如 `site/AddSite`。不要将整个模块或通配符加入白名单。
+- 需要先在同版本测试面板逐项验证请求路由、参数和响应，再把精确的操作 ID 写入对应版本的 `legacy_api_allowlist` 数组，例如 `7.7.0` 下的 `site/AddSite`。不要将整个模块或通配符加入白名单。
 - 通过安装配置生成的服务环境变量为 `BT_COMPAT_API_ALLOWLIST`。变更后须重启 `baota-panel-mcp.service`。
-- 对 7.7.0 的高层网站、文件、日志工具仍需独立实测；当前没有 7.7.0 实机结果，因此不宣称这些操作全部兼容，也不会自动改写未知参数。
+- 对 7.7.0 的高层网站、文件、日志工具也会检查其底层 API 操作 ID；需独立实测并逐项加入对应版本白名单；当前没有 7.7.0 实机结果，因此不宣称这些操作全部兼容，也不会自动改写未知参数。
 
 `BT_COMPAT_ALLOW_UNKNOWN_VERSION=true` 只用于确认过版本接口响应格式的特殊面板环境。默认关闭；版本无法识别时，通用官方 API 调用会被阻止。
 
