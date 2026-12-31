@@ -4,6 +4,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { BT_OFFICIAL_API_OPERATIONS } from '../dist/api-catalog.generated.js';
 import { callBtApi } from '../dist/bt-client.js';
+import { assertOperationAllowedForPanelVersion } from '../dist/tools/compatibility.js';
 
 const ACTION_ROUTES = new Set([
   '/acme', '/crontab', '/data', '/database', '/deployment', '/files', '/ftp', '/password',
@@ -44,7 +45,7 @@ function startMockPanel() {
     request.on('end', () => {
       requests.push({ method: request.method, url: request.url, body });
       response.setHeader('content-type', 'application/json');
-      response.end(JSON.stringify({ ok: true }));
+      response.end(JSON.stringify(request.url.startsWith('/system?') ? { version: '11.7.0' } : { ok: true }));
     });
   });
   return new Promise((resolve) => {
@@ -71,6 +72,9 @@ async function connectClient(mode, panelUrl) {
 
 async function main() {
   assertCatalog();
+  const legacyVersion = { version: '7.7.0', major: 7, minor: 7, patch: 0, detected: true, profile: 'legacy-pre-11' };
+  assert.throws(() => assertOperationAllowedForPanelVersion('site/AddSite', legacyVersion, []), /未加入 BT_COMPAT_API_ALLOWLIST/);
+  assert.doesNotThrow(() => assertOperationAllowedForPanelVersion('site/AddSite', legacyVersion, ['site/AddSite']));
   const mock = await startMockPanel();
   const panelUrl = `http://127.0.0.1:${mock.port}/security-entry`;
 
@@ -83,8 +87,15 @@ async function main() {
     const fullClient = await connectClient('full', panelUrl);
     try {
       const toolList = await fullClient.listTools();
-      assert.equal(toolList.tools.length, 17);
+      assert.equal(toolList.tools.length, 18);
       assert.ok(toolList.tools.some((tool) => tool.name === 'call_bt_api'));
+
+      const compatibility = JSON.parse(textResult(await fullClient.callTool({
+        name: 'get_panel_compatibility',
+        arguments: { refresh: true },
+      })));
+      assert.equal(compatibility.panel.version, '11.7.0');
+      assert.equal(compatibility.policy, 'catalog_baseline_match');
 
       const definition = JSON.parse(textResult(await fullClient.callTool({
         name: 'get_bt_api_operation',
@@ -114,7 +125,7 @@ async function main() {
       await readonlyClient.close();
     }
 
-    assert.equal(mock.requests.length, 3);
+    assert.equal(mock.requests.length, 4);
     assert.equal(mock.requests[0].method, 'POST');
     assert.match(mock.requests[0].body, /request_time=/);
     assert.match(mock.requests[0].body, /request_token=/);
@@ -123,9 +134,11 @@ async function main() {
     assert.match(mock.requests[1].url, /page=1/);
     assert.match(mock.requests[1].url, /request_token=/);
     assert.equal(mock.requests[2].method, 'POST');
-    assert.match(mock.requests[2].body, /action=MvFile/);
-    assert.match(mock.requests[2].body, /sfile=%2Fsource/);
-    assert.match(mock.requests[2].body, /dfile=%2Ftarget/);
+    assert.match(mock.requests[2].body, /action=GetSystemTotal/);
+    assert.equal(mock.requests[3].method, 'POST');
+    assert.match(mock.requests[3].body, /action=MvFile/);
+    assert.match(mock.requests[3].body, /sfile=%2Fsource/);
+    assert.match(mock.requests[3].body, /dfile=%2Ftarget/);
   } finally {
     await new Promise((resolve) => mock.server.close(resolve));
   }
