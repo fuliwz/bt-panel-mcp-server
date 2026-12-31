@@ -4,7 +4,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { BT_OFFICIAL_API_OPERATIONS } from '../dist/api-catalog.generated.js';
 import { callBtApi } from '../dist/bt-client.js';
-import { assertOperationAllowedForPanelVersion } from '../dist/tools/compatibility.js';
+import { assertOperationAllowedForPanelVersion, getConfiguredCompatibilityAllowlist } from '../dist/tools/compatibility.js';
 
 const ACTION_ROUTES = new Set([
   '/acme', '/crontab', '/data', '/database', '/deployment', '/files', '/ftp', '/password',
@@ -72,9 +72,15 @@ async function connectClient(mode, panelUrl) {
 
 async function main() {
   assertCatalog();
-  const legacyVersion = { version: '7.7.0', major: 7, minor: 7, patch: 0, detected: true, profile: 'legacy-pre-11' };
+  const legacyVersion = { version: '7.7.0', major: 7, minor: 7, patch: 0, detected: true, profile: 'below-catalog-baseline' };
   assert.throws(() => assertOperationAllowedForPanelVersion('site/AddSite', legacyVersion, []), /未加入 BT_COMPAT_API_ALLOWLIST/);
   assert.doesNotThrow(() => assertOperationAllowedForPanelVersion('site/AddSite', legacyVersion, ['site/AddSite']));
+  const previousAllowlist = process.env.BT_COMPAT_API_ALLOWLIST;
+  process.env.BT_COMPAT_API_ALLOWLIST = JSON.stringify({ '7.7.0':['site/AddSite'], '7.8.0':['data/getData'] });
+  assert.deepEqual(getConfiguredCompatibilityAllowlist('7.7.0'), ['site/AddSite']);
+  assert.deepEqual(getConfiguredCompatibilityAllowlist('7.7.1'), []);
+  if (previousAllowlist === undefined) delete process.env.BT_COMPAT_API_ALLOWLIST;
+  else process.env.BT_COMPAT_API_ALLOWLIST = previousAllowlist;
   const belowBaselineVersion = { version: '11.6.0', major: 11, minor: 6, patch: 0, detected: true, profile: 'below-catalog-baseline' };
   assert.throws(() => assertOperationAllowedForPanelVersion('files/MvFile', belowBaselineVersion, []), /未加入 BT_COMPAT_API_ALLOWLIST/);
   const baselineVersion = { version: '11.7.0', major: 11, minor: 7, patch: 0, detected: true, profile: 'catalog-baseline-or-newer' };
