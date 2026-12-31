@@ -63,7 +63,7 @@ async function connectClient(mode, panelUrl) {
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: ['dist/index.js'],
-    env: { ...process.env, BT_PANEL_URL: panelUrl, BT_API_KEY: 'test-api-key', BT_MODE: mode },
+    env: { ...process.env, BT_PANEL_URL: panelUrl, BT_API_KEY: 'test-api-key', BT_MODE: mode, BT_CONFIRM_TOKEN: 'test-confirmation-token-1234567890' },
   });
   await client.connect(transport);
   return client;
@@ -96,7 +96,7 @@ async function main() {
 
       const invocation = JSON.parse(textResult(await fullClient.callTool({
         name: 'call_bt_api',
-        arguments: { operation: 'files/MvFile', params: { sfile: '/source', dfile: '/target' } },
+        arguments: { operation: 'files/MvFile', params: { sfile: '/source', dfile: '/target' }, confirmation: 'test-confirmation-token-1234567890' },
       })));
       assert.equal(invocation.operation, 'files/MvFile');
       assert.deepEqual(invocation.result, { ok: true });
