@@ -13,9 +13,14 @@ import { manageDomainsSchema, handleManageDomains } from './tools/manage-domains
 import { manageBackupsSchema, handleManageBackups } from './tools/manage-backups.js';
 import { manageNginxConfigSchema, saveFileSchema, handleManageNginxConfig, handleSaveFile } from './tools/manage-nginx-config.js';
 import { callOfficialApiSchema, getOfficialApiOperationSchema, handleCallOfficialApi, handleGetOfficialApiOperation, handleSearchOfficialApi, searchOfficialApiSchema } from './tools/official-api.js';
-import { getPanelCompatibilitySchema, handleGetPanelCompatibility } from './tools/compatibility.js';
+import { assertOperationAllowedForPanelVersion, detectPanelVersion, getPanelCompatibilitySchema, handleGetPanelCompatibility } from './tools/compatibility.js';
 
 const confirmationSchema = z.object({ confirmation: z.string().min(24) });
+async function assertLegacyCompatibility(operationIds: string[]): Promise<void> {
+  const version = await detectPanelVersion();
+  for (const operationId of operationIds) assertOperationAllowedForPanelVersion(operationId, version);
+}
+
 function assertConfirmation(args: unknown): void {
   const parsed = confirmationSchema.safeParse(args);
   const expected = process.env.BT_CONFIRM_TOKEN || '';
@@ -57,45 +62,53 @@ export function createMcpServer(mode = (process.env.BT_MODE || 'readonly').toLow
     try {
       let result: string;
       switch (name) {
-        case 'list_sites': result = await handleListSites(listSitesSchema.parse(args)); break;
-        case 'get_nginx_logs': result = await handleGetNginxLogs(getNginxLogsSchema.parse(args)); break;
-        case 'get_app_logs': result = await handleGetAppLogs(getAppLogsSchema.parse(args)); break;
-        case 'get_panel_logs': result = await handleGetPanelLogs(getPanelLogsSchema.parse(args)); break;
-        case 'get_system_status': result = await handleGetSystemStatus(getSystemStatusSchema.parse(args)); break;
-        case 'read_file': result = await handleReadFile(readFileSchema.parse(args)); break;
-        case 'get_nginx_config': result = await handleManageNginxConfig(manageNginxConfigSchema.parse({ ...args, action:'get' })); break;
-        case 'list_domains': result = await handleManageDomains(manageDomainsSchema.parse({ ...args, action:'list' })); break;
-        case 'list_backups': result = await handleManageBackups(manageBackupsSchema.parse({ ...args, action:'list' })); break;
+        case 'list_sites': await assertLegacyCompatibility(['data/getData']); result = await handleListSites(listSitesSchema.parse(args)); break;
+        case 'get_nginx_logs': await assertLegacyCompatibility(['files/GetFileBody','files/GetDir']); result = await handleGetNginxLogs(getNginxLogsSchema.parse(args)); break;
+        case 'get_app_logs': await assertLegacyCompatibility(['data/getData','files/GetFileBody','files/GetDir']); result = await handleGetAppLogs(getAppLogsSchema.parse(args)); break;
+        case 'get_panel_logs': await assertLegacyCompatibility(['data/getData']); result = await handleGetPanelLogs(getPanelLogsSchema.parse(args)); break;
+        case 'get_system_status': await assertLegacyCompatibility(['system/GetSystemTotal','system/GetNetWork','system/GetDiskInfo']); result = await handleGetSystemStatus(getSystemStatusSchema.parse(args)); break;
+        case 'read_file': await assertLegacyCompatibility(['files/GetFileBody']); result = await handleReadFile(readFileSchema.parse(args)); break;
+        case 'get_nginx_config': await assertLegacyCompatibility(['files/GetFileBody']); result = await handleManageNginxConfig(manageNginxConfigSchema.parse({ ...args, action:'get' })); break;
+        case 'list_domains': await assertLegacyCompatibility(['data/getData']); result = await handleManageDomains(manageDomainsSchema.parse({ ...args, action:'list' })); break;
+        case 'list_backups': await assertLegacyCompatibility(['data/getData']); result = await handleManageBackups(manageBackupsSchema.parse({ ...args, action:'list' })); break;
         case 'search_bt_api': result = await handleSearchOfficialApi(searchOfficialApiSchema.parse(args)); break;
         case 'get_bt_api_operation': result = await handleGetOfficialApiOperation(getOfficialApiOperationSchema.parse(args)); break;
         case 'get_panel_compatibility': result = await handleGetPanelCompatibility(getPanelCompatibilitySchema.parse(args)); break;
         case 'manage_sites': {
           if (!full) throw new Error('BT_MODE=full required');
           const parsed = manageSitesSchema.parse(args);
+          const siteOperation: Record<string, string> = { create:'site/AddSite', delete:'site/DeleteSite', start:'site/SiteStart', stop:'site/SiteStop', set_note:'site/site_rname', set_expiry:'site/SetEdate', get_php_versions:'site/GetPHPVersion', get_site_info:'site/GetDirUserINI' };
+          await assertLegacyCompatibility([siteOperation[parsed.action]]);
           if (['create','delete','start','stop','set_note','set_expiry'].includes(parsed.action)) assertConfirmation(args);
           result = await handleManageSites(parsed); break;
         }
         case 'manage_domains': {
           if (!full) throw new Error('BT_MODE=full required');
           const parsed = manageDomainsSchema.parse(args);
+          const domainOperation = parsed.action === 'add' ? 'site/AddDomain' : parsed.action === 'delete' ? 'site/DelDomain' : 'data/getData';
+          await assertLegacyCompatibility(['data/getData', domainOperation]);
           if (parsed.action !== 'list') assertConfirmation(args);
           result = await handleManageDomains(parsed); break;
         }
         case 'manage_backups': {
           if (!full) throw new Error('BT_MODE=full required');
           const parsed = manageBackupsSchema.parse(args);
+          const backupOperation = parsed.action === 'create' ? 'site/ToBackup' : parsed.action === 'delete' ? 'site/DelBackup' : 'data/getData';
+          await assertLegacyCompatibility(['data/getData', backupOperation]);
           if (parsed.action !== 'list') assertConfirmation(args);
           result = await handleManageBackups(parsed); break;
         }
         case 'save_nginx_config': {
           if (!full) throw new Error('BT_MODE=full required');
           const parsed = manageNginxConfigSchema.parse(args);
+          await assertLegacyCompatibility(['files/SaveFileBody']);
           assertConfirmation(args);
           result = await handleManageNginxConfig(parsed); break;
         }
         case 'save_file': {
           if (!full) throw new Error('BT_MODE=full required');
           const parsed = saveFileSchema.parse(args);
+          await assertLegacyCompatibility(['files/SaveFileBody']);
           assertConfirmation(args);
           result = await handleSaveFile(parsed); break;
         }
