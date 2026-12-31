@@ -12,7 +12,7 @@
 
 ## 系统要求
 - Linux amd64/arm64，systemd，现有 Nginx 和有效 TLS 证书。
-- Node.js >=20。
+- Node.js >=22（安装器会自动检测并安装官方 Node.js 22 LTS，同时校验 SHA256）。
 - 宝塔 API 已开启，API 白名单包含 127.0.0.1。
 - TCP 443/9443 可从 ChatGPT 客户端访问。不要开放 8100/9000/9001/3306。
 
@@ -23,7 +23,7 @@
 4. 将 config/secrets 两个 JSON 放在 installer 可读取的同一 deploy 目录。
 5. 运行：`sudo bash deploy/install.sh`
 
-安装器会检测现有 Nginx vhost、证书、systemd、端口；创建专用用户和 Node 项目目录；下载固定 AuthPlane release 并校验 SHA256；构建项目；配置 systemd/Nginx；验证 OAuth metadata 与 MCP PRM metadata。
+安装器会检测现有 Nginx vhost、证书、systemd、端口；创建隔离的 authplane / baotamcp 服务账户；下载 AuthPlane v0.2.5 并校验官方 SHA256；创建 OAuth Resource 与管理员；构建项目；先配置 Nginx 9443，再启动 MCP；最后检查 OAuth metadata 与 MCP PRM metadata。
 安装不会修改 MySQL 用户权限，不会开放数据库端口，也不覆盖原有 Python MCP 服务。
 
 ## OAuth URLs
@@ -34,5 +34,5 @@
 
 首次部署默认 readonly。full 模式可执行破坏性管理操作，请在确认安全策略后再启用。
 
-## 回滚
-`sudo bash deploy/uninstall.sh` 只移除本分支创建的 systemd、Nginx marker block 和安装目录；会保留配置备份、AuthPlane 数据和 secrets，除非使用明确的删除选项。
+## 卸载
+`sudo bash deploy/uninstall.sh` 仅停止并移除两个 systemd 单元，保留应用、配置、OAuth 数据库、签名密钥、备份与凭据。Nginx vhost 不会自动更改；需要回退时，先核对 `<原 vhost>.baota-mcp-backup`，确认无误后手动恢复。
