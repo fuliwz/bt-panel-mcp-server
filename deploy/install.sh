@@ -377,6 +377,21 @@ for i in $(seq 1 40); do
   sleep 1
 done
 curl -fsS "http://127.0.0.1:$AUTH_PORT/.well-known/oauth-authorization-server" > "$BACKUP/auth-metadata.json" || die "AuthPlane metadata 未就绪"
+python3 - "$BACKUP/auth-metadata.json" "$ISSUER" <<'PY'
+import json,sys
+metadata=json.load(open(sys.argv[1],encoding="utf-8"))
+issuer=sys.argv[2]
+if metadata.get("issuer") != issuer:
+    raise SystemExit("AuthPlane discovery issuer 与 oauth_issuer 配置不一致")
+if "S256" not in (metadata.get("code_challenge_methods_supported") or []):
+    raise SystemExit("AuthPlane OAuth metadata 未声明 PKCE S256")
+if metadata.get("client_id_metadata_document_supported") is not True:
+    raise SystemExit("AuthPlane 未声明 CIMD 支持，ChatGPT 客户端身份注册无法按预期工作")
+methods=set(metadata.get("token_endpoint_auth_methods_supported") or [])
+if not ({"none","private_key_jwt"} & methods):
+    raise SystemExit("AuthPlane 未提供 ChatGPT CIMD 支持的 token endpoint auth method（none/private_key_jwt）")
+print("OAuth discovery 验证通过：issuer、PKCE S256、CIMD 和 token authentication method 均符合要求。")
+PY
 # Persist the closed DCR policy in the database as well as the environment.
 # ChatGPT uses CIMD when advertised, so an open public registration endpoint is unnecessary.
 authserver admin dcr set --mode admin_only
@@ -469,6 +484,7 @@ MCP_HOST=127.0.0.1
 MCP_PORT=$MCP_PORT
 AUTHPLANE_ISSUER=$ISSUER
 AUTHPLANE_RESOURCE=$MCP_URL
+NODE_ENV=production
 EOF
 chmod 640 "$ETC_DIR/server.env"
 chown root:baotamcp "$ETC_DIR/server.env"
@@ -517,6 +533,15 @@ for i in $(seq 1 20); do
   sleep 1
 done
 [[ -s "$BACKUP/prm.json" ]] || { journalctl -u baota-panel-mcp -n 100 --no-pager > "$BACKUP/mcp-journal.txt"; die "MCP PRM metadata 未就绪"; }
+python3 - "$BACKUP/prm.json" "$MCP_URL" "$ISSUER" <<'PY'
+import json,sys
+metadata=json.load(open(sys.argv[1],encoding="utf-8"))
+if metadata.get("resource") != sys.argv[2]:
+    raise SystemExit("MCP Protected Resource Metadata 的 resource URI 不匹配")
+if sys.argv[3] not in (metadata.get("authorization_servers") or []):
+    raise SystemExit("MCP Protected Resource Metadata 未引用配置的 OAuth issuer")
+print("MCP Protected Resource Metadata 验证通过。")
+PY
 ISSUER_HOST="$(python3 -c 'import json,sys;from urllib.parse import urlparse;print(urlparse(json.load(open(sys.argv[1]))["oauth_issuer"]).hostname)' "$CONFIG")"
 ISSUER_PORT="$(python3 -c 'import json,sys;from urllib.parse import urlparse;print(urlparse(json.load(open(sys.argv[1]))["oauth_issuer"]).port or 443)' "$CONFIG")"
 curl -fsS --resolve "$ISSUER_HOST:$ISSUER_PORT:127.0.0.1" "$ISSUER/.well-known/oauth-authorization-server" >/dev/null || die "OAuth issuer HTTPS 入口检查失败"
@@ -531,7 +556,7 @@ AuthPlane Admin API key: $ADMIN_API_KEY
 MCP high-risk confirmation token: $CONFIRM_TOKEN
 EOF
 if [[ "$USER_CREATED" -eq 1 ]]; then
-  printf 'AuthPlane Admin password: %s\\n' "$ADMIN_PASSWORD" >> /root/baota-panel-mcp-credentials.txt
+  printf 'AuthPlane Admin password: %s\n' "$ADMIN_PASSWORD" >> /root/baota-panel-mcp-credentials.txt
 else
   printf 'AuthPlane Admin password: existing account unchanged; installer did not reset it.\\n' >> /root/baota-panel-mcp-credentials.txt
 fi
