@@ -13,6 +13,7 @@ import { manageDomainsSchema, handleManageDomains } from './tools/manage-domains
 import { manageBackupsSchema, handleManageBackups } from './tools/manage-backups.js';
 import { manageNginxConfigSchema, saveFileSchema, handleManageNginxConfig, handleSaveFile } from './tools/manage-nginx-config.js';
 import { callOfficialApiSchema, getOfficialApiOperationSchema, handleCallOfficialApi, handleGetOfficialApiOperation, handleSearchOfficialApi, searchOfficialApiSchema } from './tools/official-api.js';
+import { getPanelCompatibilitySchema, handleGetPanelCompatibility } from './tools/compatibility.js';
 
 const confirmationSchema = z.object({ confirmation: z.string().min(24) });
 function assertConfirmation(args: unknown): void {
@@ -37,6 +38,7 @@ export function createMcpServer(mode = (process.env.BT_MODE || 'readonly').toLow
     { name:'list_backups', description:'查询网站备份。', inputSchema:zodToJsonSchema(manageBackupsSchema) as Tool['inputSchema'] },
     { name:'search_bt_api', description:'搜索内置宝塔官方 API 操作目录。', inputSchema:zodToJsonSchema(searchOfficialApiSchema) as Tool['inputSchema'] },
     { name:'get_bt_api_operation', description:'获取一个官方 API 操作的参数定义。', inputSchema:zodToJsonSchema(getOfficialApiOperationSchema) as Tool['inputSchema'] },
+    { name:'get_panel_compatibility', description:'检测宝塔面板版本，并显示官方 API 目录兼容策略。', inputSchema:zodToJsonSchema(getPanelCompatibilitySchema) as Tool['inputSchema'] },
   ];
   const confirmation = z.string().min(24).describe('服务器 root 凭据文件中的 BT_CONFIRM_TOKEN；仅限写入/变更操作');
   const fullTools: Tool[] = [
@@ -66,6 +68,7 @@ export function createMcpServer(mode = (process.env.BT_MODE || 'readonly').toLow
         case 'list_backups': result = await handleManageBackups(manageBackupsSchema.parse({ ...args, action:'list' })); break;
         case 'search_bt_api': result = await handleSearchOfficialApi(searchOfficialApiSchema.parse(args)); break;
         case 'get_bt_api_operation': result = await handleGetOfficialApiOperation(getOfficialApiOperationSchema.parse(args)); break;
+        case 'get_panel_compatibility': result = await handleGetPanelCompatibility(getPanelCompatibilitySchema.parse(args)); break;
         case 'manage_sites': {
           if (!full) throw new Error('BT_MODE=full required');
           const parsed = manageSitesSchema.parse(args);
