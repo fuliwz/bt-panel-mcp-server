@@ -302,8 +302,8 @@ curl -fL --retry 3 --retry-delay 2 "https://github.com/AuthPlane/authserver/rele
 echo "$SHA  $TMP/authserver.tgz" | sha256sum -c -
 tar -xzf "$TMP/authserver.tgz" -C "$TMP"
 install -m 0755 "$TMP/authserver" /usr/local/bin/authserver
-authserver version | grep -F "$AUTH_VERSION" >/dev/null || die "AuthPlane 版本校验不匹配"
 AUTH_WAS_INSTALLED=1
+authserver version | grep -F "$AUTH_VERSION" >/dev/null || die "AuthPlane 版本校验不匹配"
 
 log "生成安全随机密钥"
 # Preserve existing AuthPlane credentials across repeat installs. Rotating these
