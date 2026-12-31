@@ -156,7 +156,7 @@ flock -n 9 || die "检测到另一个宝塔 MCP 安装/更新任务正在运行"
 [[ -f "$CONFIG" && -f "$SECRETS" ]] || die "请先复制 deploy/config.json.example 和 deploy/secrets.json.example 为 config.json / secrets.json"
 [[ ! -L "$CONFIG" && ! -L "$SECRETS" ]] || die "config.json / secrets.json 不允许使用符号链接"
 chmod 600 "$CONFIG" "$SECRETS"
-need python3; need curl; need tar; need xz; need sha256sum; need systemctl; need nginx; need git; need openssl; need flock
+need python3; need curl; need tar; need xz; need sha256sum; need systemctl; need nginx; need git; need openssl; need flock; need runuser
 # Validate all user-controlled configuration before installing software or touching services.
 python3 "$ROOT/deploy/validate_config.py" "$CONFIG" "$SECRETS"
 
@@ -381,10 +381,14 @@ UMask=0077
 WantedBy=multi-user.target
 EOF
 systemctl daemon-reload
-set -a
-source "$ETC_DIR/authserver.env"
-set +a
-authserver migrate
+# Run schema migrations as the same unprivileged account that runs AuthPlane.
+# Running this as root creates a root-owned SQLite database that authplane cannot open.
+runuser -u authplane -- /bin/bash -c '
+  set -a
+  source "$1"
+  set +a
+  exec /usr/local/bin/authserver migrate
+' _ "$ETC_DIR/authserver.env"
 systemctl enable --now authserver
 
 log "等待 AuthPlane 健康"
