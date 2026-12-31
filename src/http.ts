@@ -53,8 +53,18 @@ const sessions = new Map<string, StreamableHTTPServerTransport>();
 
 app.all(resourcePath, auth.bearerAuth, async (req, res) => {
   try {
-    const sessionId = req.headers['mcp-session-id'] as string | undefined;
+    const sessionIdHeader = req.headers['mcp-session-id'];
+    const sessionId = typeof sessionIdHeader === 'string' ? sessionIdHeader : undefined;
     let transport = sessionId ? sessions.get(sessionId) : undefined;
+
+    if (sessionId && !transport) {
+      res.status(404).json({ error: 'session_not_found' });
+      return;
+    }
+    if (!sessionId && req.method !== 'POST') {
+      res.status(400).json({ error: 'mcp_session_id_required' });
+      return;
+    }
 
     if (!transport) {
       const newId = crypto.randomUUID();
@@ -74,9 +84,17 @@ app.all(resourcePath, auth.bearerAuth, async (req, res) => {
   }
 });
 
-app.listen(port, host, () => {
+const httpServer = app.listen(port, host, () => {
   process.stderr.write(`Baota MCP listening on http://${host}:${port}${resourcePath} mode=${mode}\n`);
 });
 
-process.on('SIGTERM', () => process.exit(0));
-process.on('SIGINT', () => process.exit(0));
+async function shutdown(): Promise<void> {
+  for (const transport of sessions.values()) {
+    try { await transport.close(); } catch { /* best-effort session cleanup */ }
+  }
+  await new Promise<void>(resolve => httpServer.close(() => resolve()));
+  process.exit(0);
+}
+
+process.once('SIGTERM', () => { void shutdown(); });
+process.once('SIGINT', () => { void shutdown(); });
