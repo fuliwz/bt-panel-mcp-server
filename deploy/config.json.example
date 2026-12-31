@@ -13,6 +13,7 @@
   "authplane_admin_port": 9001,
   "authplane_version": "0.2.5",
   "bt_mode": "readonly",
+  "legacy_api_allowlist": [],
   "allow_insecure_tls": true,
   "admin_email": "CHANGE_ME",
   "allowed_origins": [
