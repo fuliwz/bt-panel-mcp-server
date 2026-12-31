@@ -10,7 +10,7 @@ export interface PanelVersionInfo {
   minor: number | null;
   patch: number | null;
   detected: boolean;
-  profile: 'legacy-pre-11' | 'catalog-baseline-11' | 'unknown';
+  profile: 'below-catalog-baseline' | 'catalog-baseline-or-newer' | 'unknown';
 }
 
 let cachedVersion: PanelVersionInfo | undefined;
@@ -30,13 +30,14 @@ function parseVersion(value: unknown): PanelVersionInfo {
   const major = Number(match[1]);
   const minor = Number(match[2]);
   const patch = Number(match[3] || 0);
+  const meetsBaseline = major > 11 || (major === 11 && minor >= 7);
   return {
     version,
     major,
     minor,
     patch,
     detected: true,
-    profile: major >= 11 ? 'catalog-baseline-11' : 'legacy-pre-11',
+    profile: meetsBaseline ? 'catalog-baseline-or-newer' : 'below-catalog-baseline',
   };
 }
 
@@ -95,7 +96,8 @@ export function assertOperationAllowedForPanelVersion(
 
   // The embedded catalog is based on the v11.7.0 documentation/source snapshot.
   // Older versions require an explicit, administrator-maintained operation allowlist.
-  if (version.major !== null && version.major < 11 && !allowlist.includes(operationId)) {
+  const belowBaseline = version.major !== null && (version.major < 11 || (version.major === 11 && (version.minor ?? 0) < 7));
+  if (belowBaseline && !allowlist.includes(operationId)) {
     throw new Error(
       `当前宝塔面板版本为 ${version.version}，低于 API 目录基线 v11.7.0。操作 ${operationId} 未加入 BT_COMPAT_API_ALLOWLIST，已阻止调用。请先在同版本测试环境验证该操作和参数，再将精确 operation ID 加入 allowlist。`,
     );
@@ -114,13 +116,13 @@ export async function handleGetPanelCompatibility(input: GetPanelCompatibilityIn
     },
     policy: version.detected
       ? version.major !== null && version.major < 11
-        ? 'legacy_allowlist_required'
-        : 'catalog_baseline_match'
+        ? 'below_catalog_baseline_allowlist_required'
+        : 'catalog_baseline_or_newer'
       : 'version_unknown_blocked',
     legacy_allowlist: allowlist,
     notes: [
       'API 目录定义来自宝塔 v11.7.0 文档/源码快照，不代表所有目标面板均支持全部操作。',
-      '低于 11 的面板版本只允许执行显式加入 BT_COMPAT_API_ALLOWLIST 的官方 API operation ID。',
+      '低于 v11.7.0 目录基线的面板只允许执行显式加入 BT_COMPAT_API_ALLOWLIST 的官方 API operation ID。',
       '高层网站、日志、文件工具使用独立封装接口，仍需在目标面板版本实际验证。',
       '此检测不会执行写入探测，也不会因某个 API 返回失败就自动推断该接口不存在。',
     ],
