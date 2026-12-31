@@ -51,6 +51,12 @@ mcp=parse_url("mcp_public_url",config.get("mcp_public_url"),require_path=True)
 issuer=parse_url("oauth_issuer",config.get("oauth_issuer"),root_only=True)
 if panel.path and not re.fullmatch(r"/[A-Za-z0-9._~-]+",panel.path):
     fail("panel_url 的宝塔安全入口只能是单个安全路径段")
+for label, host in (("mcp_public_url",mcp.hostname),("oauth_issuer",issuer.hostname)):
+    try:
+        ipaddress.ip_address(host)
+        fail(f"{label} 必须使用 DNS 域名，不支持将 IP 地址作为公网 OAuth 域名")
+    except ValueError:
+        pass
 if mcp.hostname.lower()!=issuer.hostname.lower():
     fail("mcp_public_url 与 oauth_issuer 必须使用同一个域名；当前 Nginx 部署按同一 TLS vhost 配置")
 if mcp.port not in (None,443):
