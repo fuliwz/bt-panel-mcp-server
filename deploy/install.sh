@@ -10,7 +10,7 @@ ETC_DIR="/etc/baota-panel-mcp"
 DATA_DIR="/var/lib/baota-panel-mcp"
 LOG_DIR="/var/log/baota-panel-mcp"
 BACKUP_ROOT="/root/baota-panel-mcp-backups"
-STAMP="$(date +%Y%m%d-%H%M%S)"
+STAMP="$(date +%Y%m%d-%H%M%S)-$"
 BACKUP="${BACKUP_ROOT}/${STAMP}"
 AUTH_VERSION="0.2.5"
 AUTH_SHA256_AMD64="4546bd26f9e436d06ed95d36fb1b9323a2fd0cfbc1bb14a32224b3bda2fb1331"
@@ -150,10 +150,12 @@ rollback(){
 trap rollback EXIT
 
 [[ $EUID -eq 0 ]] || die "请使用 root 运行"
+exec 9>/run/lock/baota-panel-mcp-install.lock
+flock -n 9 || die "检测到另一个宝塔 MCP 安装/更新任务正在运行"
 [[ -f "$CONFIG" && -f "$SECRETS" ]] || die "请先复制 deploy/config.json.example 和 deploy/secrets.json.example 为 config.json / secrets.json"
 [[ ! -L "$CONFIG" && ! -L "$SECRETS" ]] || die "config.json / secrets.json 不允许使用符号链接"
 chmod 600 "$CONFIG" "$SECRETS"
-need python3; need curl; need tar; need xz; need sha256sum; need systemctl; need nginx; need git; need openssl
+need python3; need curl; need tar; need xz; need sha256sum; need systemctl; need nginx; need git; need openssl; need flock
 # Validate all user-controlled configuration before installing software or touching services.
 python3 "$ROOT/deploy/validate_config.py" "$CONFIG" "$SECRETS"
 
