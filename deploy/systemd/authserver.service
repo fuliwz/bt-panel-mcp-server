@@ -1,0 +1,21 @@
+[Unit]
+Description=AuthPlane OAuth Authorization Server for Baota Panel MCP
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=baotamcp
+Group=baotamcp
+ExecStart=/usr/local/bin/authserver serve --config /etc/baota-panel-mcp/authplane.yaml
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/baota-panel-mcp /var/log/baota-panel-mcp
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target
