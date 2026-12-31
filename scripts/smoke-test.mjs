@@ -118,7 +118,7 @@ async function main() {
     const readonlyClient = await connectClient('readonly', panelUrl);
     try {
       const toolList = await readonlyClient.listTools();
-      assert.equal(toolList.tools.length, 11);
+      assert.equal(toolList.tools.length, 12);
       assert.ok(toolList.tools.some((tool) => tool.name === 'search_bt_api'));
       assert.ok(!toolList.tools.some((tool) => tool.name === 'call_bt_api'));
     } finally {
