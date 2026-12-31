@@ -46,13 +46,14 @@ export function createMcpServer(mode = (process.env.BT_MODE || 'readonly').toLow
     { name:'get_panel_compatibility', description:'检测宝塔面板版本，并显示官方 API 目录兼容策略。', inputSchema:zodToJsonSchema(getPanelCompatibilitySchema) as Tool['inputSchema'] },
   ];
   const confirmation = z.string().min(24).describe('服务器 root 凭据文件中的 BT_CONFIRM_TOKEN；仅限写入/变更操作');
+  const optionalConfirmation = confirmation.optional();
   const fullTools: Tool[] = [
-    { name:'manage_sites', description:'管理网站生命周期。创建、启停、删除和修改需要 confirmation。', inputSchema:zodToJsonSchema(manageSitesSchema.extend({confirmation})) as Tool['inputSchema'] },
-    { name:'manage_domains', description:'管理网站域名；新增或删除需 confirmation。', inputSchema:zodToJsonSchema(manageDomainsSchema.extend({confirmation})) as Tool['inputSchema'] },
-    { name:'manage_backups', description:'创建或删除网站备份需 confirmation。', inputSchema:zodToJsonSchema(manageBackupsSchema.extend({confirmation})) as Tool['inputSchema'] },
+    { name:'manage_sites', description:'管理网站生命周期。创建、启停、删除和修改需要 confirmation。', inputSchema:zodToJsonSchema(manageSitesSchema.extend({confirmation: optionalConfirmation})) as Tool['inputSchema'] },
+    { name:'manage_domains', description:'管理网站域名；新增或删除需 confirmation。', inputSchema:zodToJsonSchema(manageDomainsSchema.extend({confirmation: optionalConfirmation})) as Tool['inputSchema'] },
+    { name:'manage_backups', description:'创建或删除网站备份需 confirmation。', inputSchema:zodToJsonSchema(manageBackupsSchema.extend({confirmation: optionalConfirmation})) as Tool['inputSchema'] },
     { name:'save_nginx_config', description:'保存网站 Nginx 配置前必须提供 confirmation。', inputSchema:zodToJsonSchema(manageNginxConfigSchema.extend({confirmation})) as Tool['inputSchema'] },
     { name:'save_file', description:'只允许写入 /www/wwwroot 下文件，且必须提供 confirmation。', inputSchema:zodToJsonSchema(saveFileSchema.extend({confirmation})) as Tool['inputSchema'] },
-    { name:'call_bt_api', description:'调用官方 API 目录；高风险操作需要 confirmation。', inputSchema:zodToJsonSchema(callOfficialApiSchema.extend({confirmation})) as Tool['inputSchema'] },
+    { name:'call_bt_api', description:'调用官方 API 目录；高风险操作需要 confirmation。', inputSchema:zodToJsonSchema(callOfficialApiSchema.extend({confirmation: optionalConfirmation})) as Tool['inputSchema'] },
   ];
   const tools = full ? [...readonlyTools, ...fullTools] : readonlyTools;
   const server = new Server({ name:'bt-panel-mcp-server', version:'0.3.0' }, { capabilities:{ tools:{} } });
@@ -63,8 +64,8 @@ export function createMcpServer(mode = (process.env.BT_MODE || 'readonly').toLow
       let result: string;
       switch (name) {
         case 'list_sites': await assertLegacyCompatibility(['data/getData']); result = await handleListSites(listSitesSchema.parse(args)); break;
-        case 'get_nginx_logs': await assertLegacyCompatibility(['files/GetFileBody','files/GetDir']); result = await handleGetNginxLogs(getNginxLogsSchema.parse(args)); break;
-        case 'get_app_logs': await assertLegacyCompatibility(['data/getData','files/GetFileBody','files/GetDir']); result = await handleGetAppLogs(getAppLogsSchema.parse(args)); break;
+        case 'get_nginx_logs': { const parsed = getNginxLogsSchema.parse(args); await assertLegacyCompatibility(parsed.log_path ? ['files/GetFileBody'] : ['files/GetFileBody','files/GetDir']); result = await handleGetNginxLogs(parsed); break; }
+        case 'get_app_logs': { const parsed = getAppLogsSchema.parse(args); await assertLegacyCompatibility(parsed.log_path ? ['files/GetFileBody'] : ['data/getData','files/GetFileBody','files/GetDir']); result = await handleGetAppLogs(parsed); break; }
         case 'get_panel_logs': await assertLegacyCompatibility(['data/getData']); result = await handleGetPanelLogs(getPanelLogsSchema.parse(args)); break;
         case 'get_system_status': await assertLegacyCompatibility(['system/GetSystemTotal','system/GetNetWork','system/GetDiskInfo']); result = await handleGetSystemStatus(getSystemStatusSchema.parse(args)); break;
         case 'read_file': await assertLegacyCompatibility(['files/GetFileBody']); result = await handleReadFile(readFileSchema.parse(args)); break;
@@ -78,7 +79,7 @@ export function createMcpServer(mode = (process.env.BT_MODE || 'readonly').toLow
           if (!full) throw new Error('BT_MODE=full required');
           const parsed = manageSitesSchema.parse(args);
           const siteOperation: Record<string, string> = { create:'site/AddSite', delete:'site/DeleteSite', start:'site/SiteStart', stop:'site/SiteStop', set_note:'site/site_rname', set_expiry:'site/SetEdate', get_php_versions:'site/GetPHPVersion', get_site_info:'site/GetDirUserINI' };
-          await assertLegacyCompatibility([siteOperation[parsed.action]]);
+          await assertLegacyCompatibility(parsed.action === 'create' ? [siteOperation[parsed.action]] : ['data/getData', siteOperation[parsed.action]]);
           if (['create','delete','start','stop','set_note','set_expiry'].includes(parsed.action)) assertConfirmation(args);
           result = await handleManageSites(parsed); break;
         }
