@@ -8,114 +8,75 @@ import {
 import { callBtApi } from '../bt-client.js';
 
 const paramsSchema = z.record(z.unknown());
-
 export const searchOfficialApiSchema = z.object({
-  query: z.string().trim().optional().describe('按操作 ID、名称或说明搜索；不填则列出目录'),
-  module: z.string().trim().optional().describe('按模块筛选，例如 site、database、docker、ssl'),
-  include_parameters: z.boolean().default(false).describe('是否在搜索结果中展开参数定义'),
-  limit: z.number().int().min(1).max(100).default(30).describe('最多返回的操作数，默认 30'),
+  query: z.string().trim().optional(),
+  module: z.string().trim().optional(),
+  include_parameters: z.boolean().default(false),
+  limit: z.number().int().min(1).max(100).default(30),
 });
-
-export const getOfficialApiOperationSchema = z.object({
-  operation: z.string().min(1).describe('官方操作 ID，例如 site/AddSite 或 docker/get_list'),
-});
-
+export const getOfficialApiOperationSchema = z.object({ operation: z.string().min(1) });
 export const callOfficialApiSchema = z.object({
-  operation: z.string().min(1).describe('从 search_bt_api 或 get_bt_api_operation 获得的官方操作 ID'),
-  params: paramsSchema.default({}).describe('接口参数对象；API 密钥和签名参数由服务端自动注入'),
+  operation: z.string().min(1),
+  params: paramsSchema.default({}),
+  confirmation: z.string().optional().describe('仅高风险操作需要；须等于服务器环境变量 BT_CONFIRM_TOKEN'),
 });
-
 export type SearchOfficialApiInput = z.infer<typeof searchOfficialApiSchema>;
 export type GetOfficialApiOperationInput = z.infer<typeof getOfficialApiOperationSchema>;
 export type CallOfficialApiInput = z.infer<typeof callOfficialApiSchema>;
 
-function moduleOf(operation: BtApiOperation): string {
-  return operation.id.split('/', 1)[0] ?? '';
+function getOperation(id: string): BtApiOperation {
+  const op = BT_OFFICIAL_API_OPERATION_BY_ID.get(id);
+  if (!op) throw new Error(`Unknown official BT API operation: ${id}`);
+  return op;
 }
-
-function operationSummary(operation: BtApiOperation, includeParameters: boolean) {
-  const summary: Record<string, unknown> = {
-    operation: operation.id,
-    title: operation.title,
-    description: operation.description,
-    method: operation.method,
-    path: operation.path,
-    ...(operation.action ? { action: operation.action } : {}),
-    required_params: operation.parameters.filter((parameter) => parameter.required).map((parameter) => parameter.name),
-  };
-  if (includeParameters) summary.parameters = operation.parameters;
-  return summary;
+function highRisk(op: BtApiOperation): boolean {
+  if (op.method === 'GET') return false;
+  return /delete|remove|drop|clear|purge|uninstall|restart|stop|upgrade|save|write|chmod|chown|kill|modify|set|update|edit|reset|rebuild|restore|import|revoke|disable/i.test(
+    `${op.id} ${op.title} ${op.description}`,
+  );
 }
-
-function getOperation(operationId: string): BtApiOperation {
-  const operation = BT_OFFICIAL_API_OPERATION_BY_ID.get(operationId);
-  if (!operation) {
-    throw new Error(`Unknown official BT API operation: ${operationId}. Use search_bt_api to find a valid operation ID.`);
-  }
-  return operation;
-}
-
 export async function handleSearchOfficialApi(input: SearchOfficialApiInput): Promise<string> {
-  const query = input.query?.toLocaleLowerCase() ?? '';
-  const module = input.module?.toLocaleLowerCase();
-  const matches = BT_OFFICIAL_API_OPERATIONS.filter((operation) => {
-    if (module && moduleOf(operation).toLocaleLowerCase() !== module) return false;
-    if (!query) return true;
-    return [operation.id, operation.title, operation.description, operation.path, operation.action ?? '']
-      .join(' ')
-      .toLocaleLowerCase()
-      .includes(query);
-  });
-
-  const moduleCounts = new Map<string, number>();
-  for (const operation of BT_OFFICIAL_API_OPERATIONS) {
-    const moduleName = moduleOf(operation);
-    moduleCounts.set(moduleName, (moduleCounts.get(moduleName) ?? 0) + 1);
-  }
-
+  const q = input.query?.toLowerCase() ?? '';
+  const ops = BT_OFFICIAL_API_OPERATIONS.filter(op =>
+    (!input.module || op.id.split('/')[0]?.toLowerCase() === input.module.toLowerCase()) &&
+    (!q || [op.id, op.title, op.description, op.path, op.action ?? ''].join(' ').toLowerCase().includes(q)),
+  );
   return JSON.stringify({
     catalog_version: BT_OFFICIAL_API_CATALOG_VERSION,
     total_operations: BT_OFFICIAL_API_OPERATIONS.length,
-    matching_operations: matches.length,
-    modules: Object.fromEntries([...moduleCounts.entries()].sort(([left], [right]) => left.localeCompare(right))),
-    operations: matches.slice(0, input.limit).map((operation) => operationSummary(operation, input.include_parameters)),
-    ...(matches.length > input.limit ? { truncated: true } : {}),
+    matching_operations: ops.length,
+    operations: ops.slice(0, input.limit).map(op => ({
+      operation: op.id, title: op.title, description: op.description, method: op.method,
+      path: op.path, action: op.action,
+      required_params: op.parameters.filter(p => p.required).map(p => p.name),
+      ...(input.include_parameters ? { parameters: op.parameters } : {}),
+      requires_confirmation: highRisk(op),
+    })),
   }, null, 2);
 }
-
 export async function handleGetOfficialApiOperation(input: GetOfficialApiOperationInput): Promise<string> {
-  const operation = getOperation(input.operation);
+  const op = getOperation(input.operation);
   return JSON.stringify({
     catalog_version: BT_OFFICIAL_API_CATALOG_VERSION,
-    ...operationSummary(operation, true),
+    operation: op.id, title: op.title, description: op.description,
+    method: op.method, path: op.path, action: op.action,
+    parameters: op.parameters, requires_confirmation: highRisk(op),
   }, null, 2);
 }
-
 export async function handleCallOfficialApi(input: CallOfficialApiInput): Promise<string> {
-  const operation = getOperation(input.operation);
-  const reservedKeys = ['action', 'request_time', 'request_token'];
-  const suppliedReservedKeys = reservedKeys.filter((key) => Object.hasOwn(input.params, key));
-  if (suppliedReservedKeys.length) {
-    throw new Error(`Do not pass reserved parameter(s): ${suppliedReservedKeys.join(', ')}. They are set by the server.`);
+  const op = getOperation(input.operation);
+  const reserved = ['action', 'request_time', 'request_token', '__confirm'];
+  if (reserved.some(key => Object.hasOwn(input.params, key))) {
+    throw new Error('Reserved API signature/action parameters cannot be supplied in params');
   }
-
-  const missing = operation.parameters
-    .filter((parameter) => parameter.required && input.params[parameter.name] === undefined)
-    .map((parameter) => parameter.name);
-  if (missing.length) {
-    throw new Error(`Missing required parameter(s) for ${operation.id}: ${missing.join(', ')}`);
+  const missing = op.parameters.filter(p => p.required && input.params[p.name] === undefined).map(p => p.name);
+  if (missing.length) throw new Error(`Missing required parameters: ${missing.join(', ')}`);
+  if (highRisk(op)) {
+    const expected = process.env.BT_CONFIRM_TOKEN ?? '';
+    if (expected.length < 24 || input.confirmation !== expected) {
+      throw new Error('High-risk operation blocked. Require a separate explicit approval and matching BT_CONFIRM_TOKEN confirmation.');
+    }
   }
-
-  const result = await callBtApi(operation.method, operation.path, {
-    ...input.params,
-    ...(operation.action ? { action: operation.action } : {}),
-  });
-
-  // Do not echo input parameters because several official operations accept passwords and API secrets.
-  return JSON.stringify({
-    operation: operation.id,
-    method: operation.method,
-    path: operation.path,
-    result,
-  }, null, 2);
+  const result = await callBtApi(op.method, op.path, { ...input.params, ...(op.action ? { action: op.action } : {}) });
+  return JSON.stringify({ operation: op.id, method: op.method, path: op.path, result }, null, 2);
 }
