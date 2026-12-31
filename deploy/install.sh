@@ -118,7 +118,7 @@ items=config.get("legacy_api_allowlist", {})
 if not isinstance(items,dict):
     raise SystemExit("legacy_api_allowlist 必须是对象，按精确面板版本映射 operation ID 数组")
 for version, operations in items.items():
-    if not isinstance(version,str) or not re.fullmatch(r"\\d+\\.\\d+\\.\\d+",version):
+    if not isinstance(version,str) or not re.fullmatch(r"\d+\.\d+\.\d+",version):
         raise SystemExit("legacy_api_allowlist 的键必须是完整版本号，例如 7.7.0")
     if not isinstance(operations,list) or any(not isinstance(x,str) or not re.fullmatch(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+",x) for x in operations):
         raise SystemExit(f"legacy_api_allowlist[{version}] 必须是精确 operation ID 字符串数组")
