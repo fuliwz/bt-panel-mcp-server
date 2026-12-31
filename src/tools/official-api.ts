@@ -6,6 +6,7 @@ import {
   type BtApiOperation,
 } from '../api-catalog.generated.js';
 import { callBtApi } from '../bt-client.js';
+import { assertOperationAllowedForPanelVersion, detectPanelVersion } from './compatibility.js';
 
 const paramsSchema = z.record(z.unknown());
 export const searchOfficialApiSchema = z.object({
@@ -71,6 +72,8 @@ export async function handleCallOfficialApi(input: CallOfficialApiInput): Promis
   }
   const missing = op.parameters.filter(p => p.required && input.params[p.name] === undefined).map(p => p.name);
   if (missing.length) throw new Error(`Missing required parameters: ${missing.join(', ')}`);
+  const panelVersion = await detectPanelVersion();
+  assertOperationAllowedForPanelVersion(op.id, panelVersion);
   if (highRisk(op)) {
     const expected = process.env.BT_CONFIRM_TOKEN ?? '';
     if (expected.length < 24 || input.confirmation !== expected) {
