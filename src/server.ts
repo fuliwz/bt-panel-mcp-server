@@ -1,7 +1,7 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { CallToolRequestSchema, ListToolsRequestSchema, Tool } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
-import { zodToJsonSchema } from 'zod-to-json-schema';
+
 import { listSitesSchema, handleListSites } from './tools/list-sites.js';
 import { getNginxLogsSchema, handleGetNginxLogs } from './tools/get-nginx-logs.js';
 import { getAppLogsSchema, handleGetAppLogs } from './tools/get-app-logs.js';
@@ -32,28 +32,28 @@ function assertConfirmation(args: unknown): void {
 export function createMcpServer(mode = (process.env.BT_MODE || 'readonly').toLowerCase()) {
   const full = mode === 'full';
   const readonlyTools: Tool[] = [
-    { name:'list_sites', description:'列出宝塔网站。', inputSchema:zodToJsonSchema(listSitesSchema) as Tool['inputSchema'] },
-    { name:'get_nginx_logs', description:'读取网站 Nginx 访问/错误日志。', inputSchema:zodToJsonSchema(getNginxLogsSchema) as Tool['inputSchema'] },
-    { name:'get_app_logs', description:'读取应用运行日志。', inputSchema:zodToJsonSchema(getAppLogsSchema) as Tool['inputSchema'] },
-    { name:'get_panel_logs', description:'读取宝塔面板操作日志。', inputSchema:zodToJsonSchema(getPanelLogsSchema) as Tool['inputSchema'] },
-    { name:'get_system_status', description:'查询 CPU、内存、磁盘、网络及系统负载。', inputSchema:zodToJsonSchema(getSystemStatusSchema) as Tool['inputSchema'] },
-    { name:'read_file', description:'只读取网站根目录、网站日志及虚拟主机配置；拒绝敏感路径。', inputSchema:zodToJsonSchema(readFileSchema) as Tool['inputSchema'] },
-    { name:'get_nginx_config', description:'读取站点 Nginx 配置。', inputSchema:zodToJsonSchema(manageNginxConfigSchema) as Tool['inputSchema'] },
-    { name:'list_domains', description:'查询网站域名。', inputSchema:zodToJsonSchema(manageDomainsSchema) as Tool['inputSchema'] },
-    { name:'list_backups', description:'查询网站备份。', inputSchema:zodToJsonSchema(manageBackupsSchema) as Tool['inputSchema'] },
-    { name:'search_bt_api', description:'搜索内置宝塔官方 API 操作目录。', inputSchema:zodToJsonSchema(searchOfficialApiSchema) as Tool['inputSchema'] },
-    { name:'get_bt_api_operation', description:'获取一个官方 API 操作的参数定义。', inputSchema:zodToJsonSchema(getOfficialApiOperationSchema) as Tool['inputSchema'] },
-    { name:'get_panel_compatibility', description:'检测宝塔面板版本，并显示官方 API 目录兼容策略。', inputSchema:zodToJsonSchema(getPanelCompatibilitySchema) as Tool['inputSchema'] },
+    { name:'list_sites', description:'列出宝塔网站。', inputSchema:z.toJSONSchema(listSitesSchema, { target: 'draft-7', io: 'input' }) as Tool['inputSchema'] },
+    { name:'get_nginx_logs', description:'读取网站 Nginx 访问/错误日志。', inputSchema:z.toJSONSchema(getNginxLogsSchema, { target: 'draft-7', io: 'input' }) as Tool['inputSchema'] },
+    { name:'get_app_logs', description:'读取应用运行日志。', inputSchema:z.toJSONSchema(getAppLogsSchema, { target: 'draft-7', io: 'input' }) as Tool['inputSchema'] },
+    { name:'get_panel_logs', description:'读取宝塔面板操作日志。', inputSchema:z.toJSONSchema(getPanelLogsSchema, { target: 'draft-7', io: 'input' }) as Tool['inputSchema'] },
+    { name:'get_system_status', description:'查询 CPU、内存、磁盘、网络及系统负载。', inputSchema:z.toJSONSchema(getSystemStatusSchema, { target: 'draft-7', io: 'input' }) as Tool['inputSchema'] },
+    { name:'read_file', description:'只读取网站根目录、网站日志及虚拟主机配置；拒绝敏感路径。', inputSchema:z.toJSONSchema(readFileSchema, { target: 'draft-7', io: 'input' }) as Tool['inputSchema'] },
+    { name:'get_nginx_config', description:'读取站点 Nginx 配置。', inputSchema:z.toJSONSchema(manageNginxConfigSchema, { target: 'draft-7', io: 'input' }) as Tool['inputSchema'] },
+    { name:'list_domains', description:'查询网站域名。', inputSchema:z.toJSONSchema(manageDomainsSchema, { target: 'draft-7', io: 'input' }) as Tool['inputSchema'] },
+    { name:'list_backups', description:'查询网站备份。', inputSchema:z.toJSONSchema(manageBackupsSchema, { target: 'draft-7', io: 'input' }) as Tool['inputSchema'] },
+    { name:'search_bt_api', description:'搜索内置宝塔官方 API 操作目录。', inputSchema:z.toJSONSchema(searchOfficialApiSchema, { target: 'draft-7', io: 'input' }) as Tool['inputSchema'] },
+    { name:'get_bt_api_operation', description:'获取一个官方 API 操作的参数定义。', inputSchema:z.toJSONSchema(getOfficialApiOperationSchema, { target: 'draft-7', io: 'input' }) as Tool['inputSchema'] },
+    { name:'get_panel_compatibility', description:'检测宝塔面板版本，并显示官方 API 目录兼容策略。', inputSchema:z.toJSONSchema(getPanelCompatibilitySchema, { target: 'draft-7', io: 'input' }) as Tool['inputSchema'] },
   ];
   const confirmation = z.string().min(24).describe('服务器 root 凭据文件中的 BT_CONFIRM_TOKEN；仅限写入/变更操作');
   const optionalConfirmation = confirmation.optional();
   const fullTools: Tool[] = [
-    { name:'manage_sites', description:'管理网站生命周期。创建、启停、删除和修改需要 confirmation。', inputSchema:zodToJsonSchema(manageSitesSchema.extend({confirmation: optionalConfirmation})) as Tool['inputSchema'] },
-    { name:'manage_domains', description:'管理网站域名；新增或删除需 confirmation。', inputSchema:zodToJsonSchema(manageDomainsSchema.extend({confirmation: optionalConfirmation})) as Tool['inputSchema'] },
-    { name:'manage_backups', description:'创建或删除网站备份需 confirmation。', inputSchema:zodToJsonSchema(manageBackupsSchema.extend({confirmation: optionalConfirmation})) as Tool['inputSchema'] },
-    { name:'save_nginx_config', description:'保存网站 Nginx 配置前必须提供 confirmation。', inputSchema:zodToJsonSchema(manageNginxConfigSchema.extend({confirmation})) as Tool['inputSchema'] },
-    { name:'save_file', description:'只允许写入 /www/wwwroot 下文件，且必须提供 confirmation。', inputSchema:zodToJsonSchema(saveFileSchema.extend({confirmation})) as Tool['inputSchema'] },
-    { name:'call_bt_api', description:'调用官方 API 目录；高风险操作需要 confirmation。', inputSchema:zodToJsonSchema(callOfficialApiSchema.extend({confirmation: optionalConfirmation})) as Tool['inputSchema'] },
+    { name:'manage_sites', description:'管理网站生命周期。创建、启停、删除和修改需要 confirmation。', inputSchema:z.toJSONSchema(manageSitesSchema.extend({confirmation: optionalConfirmation}), { target: 'draft-7', io: 'input' }) as Tool['inputSchema'] },
+    { name:'manage_domains', description:'管理网站域名；新增或删除需 confirmation。', inputSchema:z.toJSONSchema(manageDomainsSchema.extend({confirmation: optionalConfirmation}), { target: 'draft-7', io: 'input' }) as Tool['inputSchema'] },
+    { name:'manage_backups', description:'创建或删除网站备份需 confirmation。', inputSchema:z.toJSONSchema(manageBackupsSchema.extend({confirmation: optionalConfirmation}), { target: 'draft-7', io: 'input' }) as Tool['inputSchema'] },
+    { name:'save_nginx_config', description:'保存网站 Nginx 配置前必须提供 confirmation。', inputSchema:z.toJSONSchema(manageNginxConfigSchema.extend({confirmation}), { target: 'draft-7', io: 'input' }) as Tool['inputSchema'] },
+    { name:'save_file', description:'只允许写入 /www/wwwroot 下文件，且必须提供 confirmation。', inputSchema:z.toJSONSchema(saveFileSchema.extend({confirmation}), { target: 'draft-7', io: 'input' }) as Tool['inputSchema'] },
+    { name:'call_bt_api', description:'调用官方 API 目录；高风险操作需要 confirmation。', inputSchema:z.toJSONSchema(callOfficialApiSchema.extend({confirmation: optionalConfirmation}), { target: 'draft-7', io: 'input' }) as Tool['inputSchema'] },
   ];
   const tools = full ? [...readonlyTools, ...fullTools] : readonlyTools;
   const server = new Server({ name:'bt-panel-mcp-server', version:'0.3.0' }, { capabilities:{ tools:{} } });
