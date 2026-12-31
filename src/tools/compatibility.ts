@@ -61,7 +61,7 @@ export async function detectPanelVersion(refresh = false): Promise<PanelVersionI
   if (!refresh && pendingDetection) return pendingDetection;
 
   pendingDetection = (async () => {
-    const response = await callBtApi('POST', '/system', { action: 'GetSystemTotal' });
+    const response = await callBtApi('POST', '/system?action=GetSystemTotal');
     const detected = parseVersion(extractVersion(response));
     cachedVersion = detected;
     cachedAt = Date.now();
