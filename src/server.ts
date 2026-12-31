@@ -45,7 +45,7 @@ export function createMcpServer(mode = (process.env.BT_MODE || 'readonly').toLow
     { name:'manage_backups', description:'创建或删除网站备份需 confirmation。', inputSchema:zodToJsonSchema(manageBackupsSchema.extend({confirmation})) as Tool['inputSchema'] },
     { name:'save_nginx_config', description:'保存网站 Nginx 配置前必须提供 confirmation。', inputSchema:zodToJsonSchema(manageNginxConfigSchema.extend({confirmation})) as Tool['inputSchema'] },
     { name:'save_file', description:'只允许写入 /www/wwwroot 下文件，且必须提供 confirmation。', inputSchema:zodToJsonSchema(saveFileSchema.extend({confirmation})) as Tool['inputSchema'] },
-    { name:'call_bt_api', description:'调用官方 API 目录；高风险操作需要 confirmation。', inputSchema:zodToJsonSchema(callOfficialApiSchema) as Tool['inputSchema'] },
+    { name:'call_bt_api', description:'调用官方 API 目录；高风险操作需要 confirmation。', inputSchema:zodToJsonSchema(callOfficialApiSchema.extend({confirmation})) as Tool['inputSchema'] },
   ];
   const tools = full ? [...readonlyTools, ...fullTools] : readonlyTools;
   const server = new Server({ name:'bt-panel-mcp-server', version:'0.3.0' }, { capabilities:{ tools:{} } });
