@@ -42,7 +42,12 @@ jobs:
             ['production dependencies', '/tmp/npm-audit-prod.json'],
           ]) {
             const report = JSON.parse(fs.readFileSync(file, 'utf8'));
-            console.log(label, JSON.stringify(report.metadata?.vulnerabilities ?? {}));
+            const totals = report.metadata?.vulnerabilities ?? {};
+            console.log(label, JSON.stringify(totals));
+            if ((totals.total ?? 0) > 0) {
+              console.error(`Security audit failed: ${label} contains ${totals.total} vulnerable package(s).`);
+              process.exitCode = 1;
+            }
             for (const [name, item] of Object.entries(report.vulnerabilities ?? {})) {
               console.log(JSON.stringify({
                 package: name,
