@@ -37,7 +37,7 @@ function assertCatalog() {
   }
 }
 
-function startMockPanel() {
+function startMockPanel(version = '11.7.0') {
   const requests = [];
   const server = http.createServer((request, response) => {
     let body = '';
@@ -45,7 +45,7 @@ function startMockPanel() {
     request.on('end', () => {
       requests.push({ method: request.method, url: request.url, body });
       response.setHeader('content-type', 'application/json');
-      response.end(JSON.stringify(request.url.startsWith('/system?') ? { version: '11.7.0' } : { ok: true }));
+      response.end(JSON.stringify(request.url.startsWith('/system?') ? { version } : { ok: true }));
     });
   });
   return new Promise((resolve) => {
@@ -59,12 +59,12 @@ function textResult(result) {
   return content.text;
 }
 
-async function connectClient(mode, panelUrl) {
+async function connectClient(mode, panelUrl, extraEnv = {}) {
   const client = new Client({ name: 'bt-panel-mcp-smoke-test', version: '1.0.0' }, { capabilities: {} });
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: ['dist/index.js'],
-    env: { ...process.env, BT_PANEL_URL: panelUrl, BT_API_KEY: 'test-api-key', BT_MODE: mode, BT_CONFIRM_TOKEN: 'test-confirmation-token-1234567890' },
+    env: { ...process.env, BT_PANEL_URL: panelUrl, BT_API_KEY: 'test-api-key', BT_MODE: mode, BT_CONFIRM_TOKEN: 'test-confirmation-token-1234567890', ...extraEnv },
   });
   await client.connect(transport);
   return client;
@@ -151,6 +151,43 @@ async function main() {
     assert.match(mock.requests[3].body, /dfile=%2Ftarget/);
   } finally {
     await new Promise((resolve) => mock.server.close(resolve));
+  }
+
+  const legacyMock = await startMockPanel('7.7.0');
+  const legacyUrl = `http://127.0.0.1:${legacyMock.port}/security-entry`;
+  try {
+    const blockedClient = await connectClient('readonly', legacyUrl, {
+      BT_COMPAT_API_ALLOWLIST: '{}',
+    });
+    try {
+      const compatibility = JSON.parse(textResult(await blockedClient.callTool({
+        name: 'get_panel_compatibility',
+        arguments: { refresh: true },
+      })));
+      assert.equal(compatibility.panel.version, '7.7.0');
+      assert.equal(compatibility.policy, 'below_catalog_baseline_allowlist_required');
+
+      const blocked = await blockedClient.callTool({ name: 'list_sites', arguments: {} });
+      assert.equal(blocked.isError, true);
+      assert.match(textResult(blocked), /data\\/getData/);
+      assert.equal(legacyMock.requests.length, 1, 'legacy operation must be blocked before the API request');
+    } finally {
+      await blockedClient.close();
+    }
+
+    const allowedClient = await connectClient('readonly', legacyUrl, {
+      BT_COMPAT_API_ALLOWLIST: JSON.stringify({ '7.7.0': ['data/getData'] }),
+    });
+    try {
+      const allowed = await allowedClient.callTool({ name: 'list_sites', arguments: {} });
+      assert.equal(allowed.isError, undefined);
+      assert.match(textResult(allowed), /未找到任何网站/);
+    } finally {
+      await allowedClient.close();
+    }
+    assert.equal(legacyMock.requests.length, 3, 'exact-version allowlist should permit one version probe and one API call per process');
+  } finally {
+    await new Promise((resolve) => legacyMock.server.close(resolve));
   }
 }
 
