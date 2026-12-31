@@ -34,6 +34,7 @@ DATA_EXISTED=0
 AUTH_BIN_EXISTED=0
 AUTH_UNIT_EXISTED=0
 MCP_UNIT_EXISTED=0
+CREDENTIALS_EXISTED=0
 PREV_AUTH_ACTIVE=""
 PREV_MCP_ACTIVE=""
 PREV_AUTH_ENABLED=""
@@ -109,9 +110,15 @@ rollback(){
       rm -f /etc/systemd/system/baota-panel-mcp.service
     fi
     if [[ -f "$BACKUP/authserver" ]]; then
-      install -m 0755 "$BACKUP/authserver" /usr/local/bin/authserver
+      cp -a "$BACKUP/authserver" /usr/local/bin/authserver
     elif [[ "$AUTH_BIN_EXISTED" -eq 0 && "$AUTH_WAS_INSTALLED" -eq 1 ]]; then
       rm -f /usr/local/bin/authserver
+    fi
+
+    if [[ "$CREDENTIALS_EXISTED" -eq 1 && -f "$BACKUP/credentials.txt" ]]; then
+      cp -a "$BACKUP/credentials.txt" /root/baota-panel-mcp-credentials.txt
+    elif [[ "$CREDENTIALS_EXISTED" -eq 0 ]]; then
+      rm -f /root/baota-panel-mcp-credentials.txt
     fi
 
     if [[ "$NGINX_CHANGED" -eq 1 && -f "$BACKUP/nginx.conf" ]]; then
@@ -144,6 +151,7 @@ trap rollback EXIT
 
 [[ $EUID -eq 0 ]] || die "请使用 root 运行"
 [[ -f "$CONFIG" && -f "$SECRETS" ]] || die "请先复制 deploy/config.json.example 和 deploy/secrets.json.example 为 config.json / secrets.json"
+[[ ! -L "$CONFIG" && ! -L "$SECRETS" ]] || die "config.json / secrets.json 不允许使用符号链接"
 chmod 600 "$CONFIG" "$SECRETS"
 need python3; need curl; need tar; need xz; need sha256sum; need systemctl; need nginx; need git; need openssl
 # Validate all user-controlled configuration before installing software or touching services.
@@ -237,7 +245,8 @@ log "记录原状态并建立备份"
 [[ -d "$APP_DIR" ]] && APP_EXISTED=1
 [[ -d "$ETC_DIR" ]] && ETC_EXISTED=1
 [[ -d "$DATA_DIR" ]] && DATA_EXISTED=1
-[[ -x /usr/local/bin/authserver ]] && AUTH_BIN_EXISTED=1
+[[ -e /usr/local/bin/authserver ]] && AUTH_BIN_EXISTED=1
+[[ -f /root/baota-panel-mcp-credentials.txt ]] && CREDENTIALS_EXISTED=1
 [[ -f /etc/systemd/system/authserver.service ]] && AUTH_UNIT_EXISTED=1
 [[ -f /etc/systemd/system/baota-panel-mcp.service ]] && MCP_UNIT_EXISTED=1
 PREV_AUTH_ACTIVE="$(systemctl is-active authserver.service 2>/dev/null || true)"
@@ -251,6 +260,7 @@ if [[ "$APP_EXISTED" -eq 1 ]]; then cp -a "$APP_DIR" "$BACKUP/app"; fi
 if [[ "$ETC_EXISTED" -eq 1 ]]; then tar -czf "$BACKUP/etc.tgz" -C / etc/baota-panel-mcp; fi
 if [[ "$DATA_EXISTED" -eq 1 ]]; then tar -czf "$BACKUP/data.tgz" -C / var/lib/baota-panel-mcp; fi
 if [[ "$AUTH_BIN_EXISTED" -eq 1 ]]; then cp -a /usr/local/bin/authserver "$BACKUP/authserver"; fi
+if [[ "$CREDENTIALS_EXISTED" -eq 1 ]]; then cp -a /root/baota-panel-mcp-credentials.txt "$BACKUP/credentials.txt"; fi
 if [[ "$AUTH_UNIT_EXISTED" -eq 1 ]]; then cp -a /etc/systemd/system/authserver.service "$BACKUP/authserver.service"; fi
 if [[ "$MCP_UNIT_EXISTED" -eq 1 ]]; then cp -a /etc/systemd/system/baota-panel-mcp.service "$BACKUP/baota-panel-mcp.service"; fi
 BACKUP_READY=1
@@ -518,7 +528,7 @@ systemctl daemon-reload
 
 log "更新 Nginx（带 marker，先备份，nginx -t 失败自动还原）"
 NGINX_CHANGED=1
-python3 "$ROOT/deploy/patch_nginx.py" --conf "$NGINX_CONF" --domain "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["mcp_public_url"].split("/")[2].split(":")[0])' "$CONFIG")" --cert "$CERT" --key "$KEY" --auth-port "$AUTH_PORT" --mcp-port "$MCP_PORT" --mcp-path "$MCP_PATH" --issuer-port "$(python3 -c 'import json,sys;from urllib.parse import urlsplit;print(urlsplit(json.load(open(sys.argv[1]))["oauth_issuer"]).port)' "$CONFIG")"
+python3 "$ROOT/deploy/patch_nginx.py" --conf "$NGINX_CONF" --domain "$MCP_DOMAIN" --cert "$CERT" --key "$KEY" --auth-port "$AUTH_PORT" --mcp-port "$MCP_PORT" --mcp-path "$MCP_PATH" --issuer-port "$(python3 -c 'import json,sys;from urllib.parse import urlsplit;print(urlsplit(json.load(open(sys.argv[1]))["oauth_issuer"]).port)' "$CONFIG")"
 nginx -t
 systemctl reload nginx
 
