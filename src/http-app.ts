@@ -34,6 +34,10 @@ export function createMcpHttpApp({ resourcePath, mode, auth, maxSessions = 100 }
   app.all(resourcePath, auth.bearerAuth, express.json({ limit: '2mb', strict: true, inflate: false }), async (req, res) => {
     try {
       const sessionIdHeader = req.headers['mcp-session-id'];
+      if (Array.isArray(sessionIdHeader)) {
+        res.status(400).json({ error: 'invalid_session_id' });
+        return;
+      }
       const sessionId = typeof sessionIdHeader === 'string' ? sessionIdHeader : undefined;
       let transport = sessionId ? sessions.get(sessionId) : undefined;
 
@@ -43,6 +47,11 @@ export function createMcpHttpApp({ resourcePath, mode, auth, maxSessions = 100 }
       }
       if (!sessionId && req.method !== 'POST') {
         res.status(400).json({ error: 'mcp_session_id_required' });
+        return;
+      }
+
+      if (!sessionId && req.body?.method !== 'initialize') {
+        res.status(400).json({ error: 'initialize_required' });
         return;
       }
 
