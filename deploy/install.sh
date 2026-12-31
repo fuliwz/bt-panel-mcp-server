@@ -192,8 +192,8 @@ After=network-online.target
 Wants=network-online.target
 [Service]
 Type=simple
-User=baotamcp
-Group=baotamcp
+User=authplane
+Group=authplane
 EnvironmentFile=$ETC_DIR/authserver.env
 ExecStart=/usr/local/bin/authserver serve
 Restart=on-failure
@@ -208,6 +208,9 @@ UMask=0077
 WantedBy=multi-user.target
 EOF
 systemctl daemon-reload
+set -a
+source "$ETC_DIR/authserver.env"
+set +a
 authserver migrate
 systemctl enable --now authserver
 
@@ -242,12 +245,13 @@ chown -R baotamcp:baotamcp "$RELEASE"
 ln -sfn "$RELEASE/src" "$APP_DIR/current"
 
 log "写入 MCP 服务环境"
+CONFIRM_TOKEN="$(openssl rand -hex 32)"
 cat > "$ETC_DIR/server.env" <<EOF
 BT_PANEL_URL=$PANEL_URL
 BT_API_KEY=$API_KEY
 BT_ALLOW_INSECURE_TLS=$ALLOW_INSECURE
 BT_MODE=$MODE
-BT_CONFIRM_TOKEN=$(openssl rand -hex 32)
+BT_CONFIRM_TOKEN=$CONFIRM_TOKEN
 MCP_HOST=127.0.0.1
 MCP_PORT=$MCP_PORT
 AUTHPLANE_ISSUER=$ISSUER
@@ -266,9 +270,9 @@ Wants=network-online.target
 Type=simple
 User=baotamcp
 Group=baotamcp
-WorkingDirectory=$APP_DIR/current/src
+WorkingDirectory=$APP_DIR/current
 EnvironmentFile=$ETC_DIR/server.env
-ExecStart=/usr/bin/node $APP_DIR/current/src/dist/http.js
+ExecStart=/usr/bin/node $APP_DIR/current/dist/http.js
 Restart=on-failure
 RestartSec=3
 NoNewPrivileges=true
@@ -309,7 +313,7 @@ MCP resource: $MCP_URL
 AuthPlane Admin email: $EMAIL
 AuthPlane Admin password: $ADMIN_PASSWORD
 AuthPlane Admin API key: $ADMIN_API_KEY
-MCP high-risk confirmation token: 已单独保存在 $ETC_DIR/server.env
+MCP high-risk confirmation token: $CONFIRM_TOKEN
 EOF
 chmod 600 /root/baota-panel-mcp-credentials.txt
 FAILED=0
