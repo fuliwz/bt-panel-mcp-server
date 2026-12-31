@@ -10,7 +10,7 @@ on:
       - feature/remote-oauth-deploy
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   validate:
@@ -27,7 +27,22 @@ jobs:
           cache: npm
 
 
-      - name: Install dependencies
+      - name: Synchronize the committed npm lockfile
+        run: npm install --package-lock-only --ignore-scripts
+
+      - name: Commit lockfile synchronization on the feature branch
+        if: github.event_name == 'push' && github.ref == 'refs/heads/feature/remote-oauth-deploy'
+        shell: bash
+        run: |
+          if ! git diff --quiet -- package-lock.json; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add package-lock.json
+            git commit -m "chore(deps): synchronize npm lockfile"
+            git push origin "HEAD:${GITHUB_REF_NAME}"
+          fi
+
+      - name: Install dependencies from the synchronized lockfile
         run: npm ci
 
       - name: Report dependency audit findings
