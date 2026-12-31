@@ -223,8 +223,32 @@ curl -fsS "http://127.0.0.1:$AUTH_PORT/.well-known/oauth-authorization-server" >
 
 log "创建 AuthPlane Resource 与管理员（幂等检测）"
 authserver admin resource list --json > "$TMP/resources.json"
-if ! grep -q 'baota-panel-mcp' "$TMP/resources.json"; then
+python3 - "$TMP/resources.json" "$MCP_URL" <<'PY'
+import json,sys
+data=json.load(open(sys.argv[1],encoding="utf-8"))
+def find(x):
+    if isinstance(x,dict):
+        if x.get("slug")=="baota-panel-mcp": return x
+        for v in x.values():
+            r=find(v)
+            if r:return r
+    if isinstance(x,list):
+        for v in x:
+            r=find(v)
+            if r:return r
+    return None
+existing=find(data)
+if existing:
+    uri=existing.get("uri") or existing.get("resource_uri")
+    if uri!=sys.argv[2]: raise SystemExit(f"Existing Resource URI mismatch: {uri!r}; expected {sys.argv[2]!r}; refusing to change it automatically.")
+else:
+    raise SystemExit(42)
+PY
+RESOURCE_STATUS=$?
+if [[ $RESOURCE_STATUS -eq 42 ]]; then
   authserver admin resource create --backend-kind mint --slug baota-panel-mcp --display-name "Baota Panel MCP" --uri "$MCP_URL" --scopes 'tools/readonly||Read-only Baota tools' --scopes 'tools/manage||Full Baota management tools'
+elif [[ $RESOURCE_STATUS -ne 0 ]]; then
+  die "AuthPlane existing Resource could not be verified"
 fi
 authserver admin user list > "$TMP/users.txt" 2>&1 || true
 if ! grep -Fq "$EMAIL" "$TMP/users.txt"; then
