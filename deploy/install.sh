@@ -25,6 +25,18 @@ NGINX_CHANGED=0
 AUTH_WAS_INSTALLED=0
 MCP_WAS_INSTALLED=0
 USER_CREATED=0
+BAOTAMCP_USER_CREATED=0
+AUTHPLANE_USER_CREATED=0
+APP_EXISTED=0
+ETC_EXISTED=0
+DATA_EXISTED=0
+AUTH_BIN_EXISTED=0
+AUTH_UNIT_EXISTED=0
+MCP_UNIT_EXISTED=0
+PREV_AUTH_ACTIVE=""
+PREV_MCP_ACTIVE=""
+PREV_AUTH_ENABLED=""
+PREV_MCP_ENABLED=""
 TMP=""
 
 log(){ printf '\n[Baota MCP] %s\n' "$*"; }
@@ -58,18 +70,72 @@ rollback(){
   rc=$?
   [[ -n "$TMP" ]] && rm -rf "$TMP" || true
   if [[ $rc -ne 0 && $FAILED -eq 1 ]]; then
-    log "部署失败，开始恢复"
+    log "部署失败，开始恢复原有服务和配置"
     systemctl stop baota-panel-mcp.service 2>/dev/null || true
     systemctl stop authserver.service 2>/dev/null || true
-    if [[ -f "$BACKUP/nginx.conf" && $NGINX_CHANGED -eq 1 ]]; then
-      cp -a "$BACKUP/nginx.conf" "$(json nginx_conf)"
-      nginx -t && systemctl reload nginx || true
-    fi
-    if [[ -d "$BACKUP/app" ]]; then
+
+    if [[ -f "$BACKUP/app" ]]; then
       rm -rf "$APP_DIR"
       cp -a "$BACKUP/app" "$APP_DIR"
+    elif [[ -d "$BACKUP/app" ]]; then
+      rm -rf "$APP_DIR"
+      cp -a "$BACKUP/app" "$APP_DIR"
+    elif [[ "$APP_EXISTED" -eq 0 ]]; then
+      rm -rf "$APP_DIR"
     fi
-    log "回滚完成。备份：$BACKUP"
+
+    if [[ -f "$BACKUP/etc.tgz" ]]; then
+      rm -rf "$ETC_DIR"
+      tar -xzf "$BACKUP/etc.tgz" -C /
+    elif [[ "$ETC_EXISTED" -eq 0 ]]; then
+      rm -rf "$ETC_DIR"
+    fi
+    if [[ -f "$BACKUP/data.tgz" ]]; then
+      rm -rf "$DATA_DIR"
+      tar -xzf "$BACKUP/data.tgz" -C /
+    elif [[ "$DATA_EXISTED" -eq 0 ]]; then
+      rm -rf "$DATA_DIR"
+    fi
+
+    if [[ -f "$BACKUP/authserver.service" ]]; then
+      cp -a "$BACKUP/authserver.service" /etc/systemd/system/authserver.service
+    else
+      rm -f /etc/systemd/system/authserver.service
+    fi
+    if [[ -f "$BACKUP/baota-panel-mcp.service" ]]; then
+      cp -a "$BACKUP/baota-panel-mcp.service" /etc/systemd/system/baota-panel-mcp.service
+    else
+      rm -f /etc/systemd/system/baota-panel-mcp.service
+    fi
+    if [[ -f "$BACKUP/authserver" ]]; then
+      install -m 0755 "$BACKUP/authserver" /usr/local/bin/authserver
+    elif [[ "$AUTH_BIN_EXISTED" -eq 0 && "$AUTH_WAS_INSTALLED" -eq 1 ]]; then
+      rm -f /usr/local/bin/authserver
+    fi
+
+    if [[ "$NGINX_CHANGED" -eq 1 && -f "$BACKUP/nginx.conf" ]]; then
+      cp -a "$BACKUP/nginx.conf" "$(json nginx_conf)"
+      nginx -t && systemctl reload nginx || log "警告：Nginx 回滚后检查/重载失败，请检查 $BACKUP"
+    fi
+
+    systemctl daemon-reload || true
+    if [[ "$AUTHPLANE_USER_CREATED" -eq 1 ]]; then userdel authplane 2>/dev/null || true; fi
+    if [[ "$BAOTAMCP_USER_CREATED" -eq 1 ]]; then userdel baotamcp 2>/dev/null || true; fi
+
+    if [[ "$PREV_AUTH_ENABLED" == "enabled" || "$PREV_AUTH_ENABLED" == "enabled-runtime" ]]; then
+      systemctl enable authserver.service 2>/dev/null || true
+    else
+      systemctl disable authserver.service 2>/dev/null || true
+    fi
+    if [[ "$PREV_MCP_ENABLED" == "enabled" || "$PREV_MCP_ENABLED" == "enabled-runtime" ]]; then
+      systemctl enable baota-panel-mcp.service 2>/dev/null || true
+    else
+      systemctl disable baota-panel-mcp.service 2>/dev/null || true
+    fi
+    if [[ "$PREV_AUTH_ACTIVE" == "active" ]]; then systemctl start authserver.service 2>/dev/null || true; fi
+    if [[ "$PREV_MCP_ACTIVE" == "active" ]]; then systemctl start baota-panel-mcp.service 2>/dev/null || true; fi
+
+    log "回滚流程执行完毕。备份和诊断文件：$BACKUP"
   fi
   exit "$rc"
 }
@@ -254,12 +320,28 @@ CERT_PUB="$(openssl x509 -in "$CERT" -pubkey -noout | openssl pkey -pubin -outfo
 KEY_PUB="$(openssl pkey -in "$KEY" -pubout -outform DER -passin pass: | sha256sum | awk '{print $1}')"
 [[ -n "$CERT_PUB" && "$CERT_PUB" == "$KEY_PUB" ]] || die "TLS 证书与私钥不匹配或私钥需要口令"
 
-log "建立备份"
-mkdir -p "$BACKUP_ROOT" "$BACKUP" "$ETC_DIR" "$DATA_DIR" "$LOG_DIR"
-chmod 700 "$BACKUP_ROOT" "$BACKUP" "$ETC_DIR" "$DATA_DIR"
+log "记录原状态并建立备份"
+[[ -d "$APP_DIR" ]] && APP_EXISTED=1
+[[ -d "$ETC_DIR" ]] && ETC_EXISTED=1
+[[ -d "$DATA_DIR" ]] && DATA_EXISTED=1
+[[ -x /usr/local/bin/authserver ]] && AUTH_BIN_EXISTED=1
+[[ -f /etc/systemd/system/authserver.service ]] && AUTH_UNIT_EXISTED=1
+[[ -f /etc/systemd/system/baota-panel-mcp.service ]] && MCP_UNIT_EXISTED=1
+PREV_AUTH_ACTIVE="$(systemctl is-active authserver.service 2>/dev/null || true)"
+PREV_MCP_ACTIVE="$(systemctl is-active baota-panel-mcp.service 2>/dev/null || true)"
+PREV_AUTH_ENABLED="$(systemctl is-enabled authserver.service 2>/dev/null || true)"
+PREV_MCP_ENABLED="$(systemctl is-enabled baota-panel-mcp.service 2>/dev/null || true)"
+mkdir -p "$BACKUP_ROOT" "$BACKUP" "$LOG_DIR"
+chmod 700 "$BACKUP_ROOT" "$BACKUP"
 cp -a "$NGINX_CONF" "$BACKUP/nginx.conf"
-[[ -d "$APP_DIR" ]] && cp -a "$APP_DIR" "$BACKUP/app" || true
-[[ -d "$DATA_DIR" ]] && tar -czf "$BACKUP/data.tgz" -C /var/lib baota-panel-mcp 2>/dev/null || true
+if [[ "$APP_EXISTED" -eq 1 ]]; then cp -a "$APP_DIR" "$BACKUP/app"; fi
+if [[ "$ETC_EXISTED" -eq 1 ]]; then tar -czf "$BACKUP/etc.tgz" -C / etc/baota-panel-mcp; fi
+if [[ "$DATA_EXISTED" -eq 1 ]]; then tar -czf "$BACKUP/data.tgz" -C / var/lib/baota-panel-mcp; fi
+if [[ "$AUTH_BIN_EXISTED" -eq 1 ]]; then cp -a /usr/local/bin/authserver "$BACKUP/authserver"; fi
+if [[ "$AUTH_UNIT_EXISTED" -eq 1 ]]; then cp -a /etc/systemd/system/authserver.service "$BACKUP/authserver.service"; fi
+if [[ "$MCP_UNIT_EXISTED" -eq 1 ]]; then cp -a /etc/systemd/system/baota-panel-mcp.service "$BACKUP/baota-panel-mcp.service"; fi
+mkdir -p "$ETC_DIR" "$DATA_DIR"
+chmod 700 "$ETC_DIR" "$DATA_DIR"
 
 log "检测宝塔 API（只读签名请求）"
 python3 - "$PANEL_URL" "$API_KEY" "$ALLOW_INSECURE" <<'PY'
@@ -286,8 +368,8 @@ print("宝塔 API 可达，返回 JSON。")
 PY
 
 log "检查独立服务账户与安装目录"
-if ! id baotamcp >/dev/null 2>&1; then useradd --system --home-dir "$APP_DIR" --shell /usr/sbin/nologin baotamcp; fi
-if ! id authplane >/dev/null 2>&1; then useradd --system --home-dir "$DATA_DIR" --shell /usr/sbin/nologin authplane; fi
+if ! id baotamcp >/dev/null 2>&1; then useradd --system --home-dir "$APP_DIR" --shell /usr/sbin/nologin baotamcp; BAOTAMCP_USER_CREATED=1; fi
+if ! id authplane >/dev/null 2>&1; then useradd --system --home-dir "$DATA_DIR" --shell /usr/sbin/nologin authplane; AUTHPLANE_USER_CREATED=1; fi
 mkdir -p "$APP_DIR/releases" "$ETC_DIR" "$DATA_DIR" "$LOG_DIR"
 chown -R baotamcp:baotamcp "$APP_DIR" "$LOG_DIR"
 chown -R authplane:authplane "$DATA_DIR"
