@@ -130,7 +130,17 @@ API_KEY="$(secret baota_api_key)"
 ADMIN_PASSWORD="$(secret auth_admin_password)"
 
 [[ "$PANEL_URL" == https://* ]] || die "宝塔 API 必须使用 HTTPS"
-[[ "$MCP_URL" == https://*/mcp ]] || die "mcp_public_url 必须以 https:// 开头并以 /mcp 结尾"
+[[ "$MCP_URL" == https://* ]] || die "mcp_public_url 必须使用 HTTPS"
+MCP_PATH="$(python3 - "$MCP_URL" <<'PY'
+import re,sys
+from urllib.parse import urlparse
+u=urlparse(sys.argv[1])
+if not u.hostname or not re.fullmatch(r"/[A-Za-z0-9._~-]+",u.path):
+    raise SystemExit("mcp_public_url 必须使用一个安全路径段，例如 /bt-panel-mcp")
+print(u.path)
+PY
+)"
+MCP_SEGMENT="$(basename "$MCP_PATH")"
 [[ "$ISSUER" == https://* ]] || die "oauth_issuer 必须使用 HTTPS"
 [[ "$MODE" == readonly || "$MODE" == full ]] || die "bt_mode 只能是 readonly/full"
 [[ "$API_KEY" != CHANGE_ME && -n "$API_KEY" ]] || die "请在 secrets.json 填写宝塔 API Key"
@@ -352,7 +362,7 @@ systemctl daemon-reload
 
 log "更新 Nginx（带 marker，先备份，nginx -t 失败自动还原）"
 NGINX_CHANGED=1
-python3 "$ROOT/deploy/patch_nginx.py" --conf "$NGINX_CONF" --domain "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["mcp_public_url"].split("/")[2].split(":")[0])' "$CONFIG")" --cert "$CERT" --key "$KEY" --auth-port "$AUTH_PORT" --mcp-port "$MCP_PORT" --issuer-port "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["oauth_issuer"].split(":")[-1])' "$CONFIG")"
+python3 "$ROOT/deploy/patch_nginx.py" --conf "$NGINX_CONF" --domain "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["mcp_public_url"].split("/")[2].split(":")[0])' "$CONFIG")" --cert "$CERT" --key "$KEY" --auth-port "$AUTH_PORT" --mcp-port "$MCP_PORT" --mcp-path "$MCP_PATH" --issuer-port "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["oauth_issuer"].split(":")[-1])' "$CONFIG")"
 nginx -t
 systemctl reload nginx
 
@@ -364,7 +374,7 @@ log "验证服务端口和元数据"
 systemctl is-active --quiet authserver || die "AuthPlane 服务未运行"
 systemctl is-active --quiet baota-panel-mcp || die "MCP 服务未运行"
 for i in $(seq 1 20); do
-  if curl -fsS "http://127.0.0.1:$MCP_PORT/.well-known/oauth-protected-resource/mcp" > "$BACKUP/prm.json"; then break; fi
+  if curl -fsS "http://127.0.0.1:$MCP_PORT/.well-known/oauth-protected-resource/$MCP_SEGMENT" > "$BACKUP/prm.json"; then break; fi
   sleep 1
 done
 [[ -s "$BACKUP/prm.json" ]] || { journalctl -u baota-panel-mcp -n 100 --no-pager > "$BACKUP/mcp-journal.txt"; die "MCP PRM metadata 未就绪"; }
