@@ -176,7 +176,7 @@ if ! id authplane >/dev/null 2>&1; then useradd --system --home-dir "$DATA_DIR" 
 mkdir -p "$APP_DIR/releases" "$ETC_DIR" "$DATA_DIR" "$LOG_DIR"
 chown -R baotamcp:baotamcp "$APP_DIR" "$LOG_DIR"
 chown -R authplane:authplane "$DATA_DIR"
-chmod 750 "$APP_DIR" "$APP_DIR/releases" "$DATA_DIR" "$LOG_DIR" "$ETC_DIR"
+chmod 750 "$APP_DIR" "$APP_DIR/releases" "$DATA_DIR" "$LOG_DIR"\nchmod 711 "$ETC_DIR"
 
 log "安装固定 AuthPlane v$AUTH_VERSION 并校验 SHA256"
 ARCH="$(uname -m)"
