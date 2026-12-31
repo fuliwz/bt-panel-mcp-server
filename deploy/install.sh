@@ -110,9 +110,15 @@ NODE_BIN="$(command -v node)"
 [[ -x "$NODE_BIN" ]] || die "Node.js 二进制不可执行：$NODE_BIN"
 
 python3 - "$CONFIG" "$SECRETS" <<'PY'
-import json,sys
+import json,re,sys
 for p in sys.argv[1:]:
     with open(p,encoding="utf-8") as f: json.load(f)
+config=json.load(open(sys.argv[1],encoding="utf-8"))
+items=config.get("legacy_api_allowlist", [])
+if not isinstance(items,list) or any(not isinstance(x,str) or not re.fullmatch(r"[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)+",x) for x in items):
+    raise SystemExit("legacy_api_allowlist 必须是由精确 operation ID 组成的 JSON 字符串数组")
+if len(items)!=len(set(items)):
+    raise SystemExit("legacy_api_allowlist 不允许重复 operation ID")
 PY
 
 PANEL_URL="$(json panel_url)"
