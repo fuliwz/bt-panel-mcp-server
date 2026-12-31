@@ -5,8 +5,8 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-User=baotamcp
-Group=baotamcp
+User=authplane
+Group=authplane
 EnvironmentFile=/etc/baota-panel-mcp/authserver.env
 ExecStart=/usr/local/bin/authserver serve
 Restart=on-failure
