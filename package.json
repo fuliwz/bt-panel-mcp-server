@@ -1,7 +1,7 @@
 {
   "name": "bt-panel-mcp-server",
-  "version": "0.2.0",
-  "description": "MCP Server for Baota (BT) Panel — query logs, manage websites, deploy HTML via AI assistant. Supports readonly & full mode.",
+  "version": "0.3.0",
+  "description": "Remote Streamable HTTP + Authplane OAuth deployment for Baota Panel MCP.",
   "keywords": [
     "mcp",
     "baota",
@@ -42,18 +42,22 @@
     "generate:api-catalog": "node scripts/generate-api-catalog.mjs",
     "test": "npm run build && node scripts/smoke-test.mjs",
     "prepublishOnly": "npm test",
-    "prepare": "npm run build"
+    "prepare": "npm run build",
+    "start:http": "node dist/http.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.30.0",
     "zod": "^3.24.1",
-    "zod-to-json-schema": "^3.25.1"
+    "zod-to-json-schema": "^3.25.1",
+    "@authplane/mcp": "0.5.0",
+    "@authplane/sdk": "0.5.0",
+    "express": "5.3.0"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
     "typescript": "^5.7.0"
   },
   "engines": {
-    "node": ">=20.0.0"
+    "node": ">=22.0.0"
   }
 }
