@@ -24,6 +24,7 @@ FAILED=1
 NGINX_CHANGED=0
 AUTH_WAS_INSTALLED=0
 MCP_WAS_INSTALLED=0
+USER_CREATED=0
 TMP=""
 
 log(){ printf '\n[Baota MCP] %s\n' "$*"; }
@@ -304,9 +305,20 @@ authserver version | grep -F "$AUTH_VERSION" >/dev/null || die "AuthPlane 版本
 AUTH_WAS_INSTALLED=1
 
 log "生成安全随机密钥"
-SESSION_SECRET="$(openssl rand -hex 32)"
-ADMIN_API_KEY="$(openssl rand -hex 32)"
-[[ -n "$ADMIN_PASSWORD" ]] || ADMIN_PASSWORD="$(openssl rand -base64 24 | tr -d '=+/\n' | cut -c1-28)"
+# Preserve existing AuthPlane credentials across repeat installs. Rotating these
+# values without an explicit migration would invalidate sessions or admin access.
+if [[ -f "$ETC_DIR/authserver.env" ]]; then
+  [[ -O "$ETC_DIR/authserver.env" ]] || die "authserver.env 必须由 root 拥有，拒绝读取不可信配置"
+  SESSION_SECRET="$(sed -n 's/^AUTHPLANE_SESSION_SECRET=//p' "$ETC_DIR/authserver.env" | head -n1)"
+  ADMIN_API_KEY="$(sed -n 's/^AUTHPLANE_ADMIN_API_KEY=//p' "$ETC_DIR/authserver.env" | head -n1)"
+fi
+SESSION_SECRET="${SESSION_SECRET:-$(openssl rand -hex 32)}"
+ADMIN_API_KEY="${ADMIN_API_KEY:-$(openssl rand -hex 32)}"
+if [[ -f "$ETC_DIR/server.env" ]]; then
+  [[ -O "$ETC_DIR/server.env" ]] || die "server.env 必须由 root 拥有，拒绝读取不可信配置"
+  CONFIRM_TOKEN="$(sed -n 's/^BT_CONFIRM_TOKEN=//p' "$ETC_DIR/server.env" | head -n1)"
+fi
+CONFIRM_TOKEN="${CONFIRM_TOKEN:-$(openssl rand -hex 32)}"
 install -d -o authplane -g authplane -m 750 "$DATA_DIR/keys"
 cat > "$ETC_DIR/authserver.env" <<EOF
 AUTHPLANE_SERVER_ISSUER=$ISSUER
@@ -365,6 +377,9 @@ for i in $(seq 1 40); do
   sleep 1
 done
 curl -fsS "http://127.0.0.1:$AUTH_PORT/.well-known/oauth-authorization-server" > "$BACKUP/auth-metadata.json" || die "AuthPlane metadata 未就绪"
+# Persist the closed DCR policy in the database as well as the environment.
+# ChatGPT uses CIMD when advertised, so an open public registration endpoint is unnecessary.
+authserver admin dcr set --mode admin_only
 
 log "创建 AuthPlane Resource 与管理员（幂等检测）"
 authserver admin resource list --json > "$TMP/resources.json"
@@ -400,9 +415,33 @@ else
     die "AuthPlane existing Resource could not be verified"
   fi
 fi
-authserver admin user list > "$TMP/users.txt" 2>&1 || die "无法读取 AuthPlane 管理员列表；为避免重复创建或跳过账号校验，停止部署"
-if ! grep -Fq "$EMAIL" "$TMP/users.txt"; then
-  authserver admin user create --email "$EMAIL" --password "$ADMIN_PASSWORD" --name "Baota MCP Admin" --role admin
+curl -fsS -H "Authorization: Bearer $ADMIN_API_KEY" --get --data-urlencode "email=$EMAIL" \
+  "http://127.0.0.1:$AUTH_ADMIN_PORT/admin/users" > "$TMP/users.json" \
+  || die "无法通过 AuthPlane Admin API 查询管理员；停止部署"
+if python3 - "$TMP/users.json" "$EMAIL" <<'PY'
+import json,sys
+data=json.load(open(sys.argv[1],encoding="utf-8"))
+target=sys.argv[2]
+def contains(x):
+    if isinstance(x,dict):
+        if x.get("email")==target: return True
+        return any(contains(v) for v in x.values())
+    if isinstance(x,list): return any(contains(v) for v in x)
+    return False
+if not contains(data): raise SystemExit(42)
+PY
+then
+  USER_CREATED=0
+  log "管理员账号已存在；安装器不会重置其密码"
+else
+  status=$?
+  if [[ "$status" -eq 42 ]]; then
+    [[ -n "$ADMIN_PASSWORD" ]] || ADMIN_PASSWORD="$(openssl rand -base64 24 | tr -d '=+/\n' | cut -c1-28)"
+    authserver admin user create --email "$EMAIL" --password "$ADMIN_PASSWORD" --name "Baota MCP Admin" --role admin
+    USER_CREATED=1
+  else
+    die "AuthPlane user list response is invalid"
+  fi
 fi
 
 log "构建项目（Node.js / TypeScript）"
@@ -418,7 +457,6 @@ chown -R baotamcp:baotamcp "$RELEASE"
 ln -sfn "$RELEASE/src" "$APP_DIR/current"
 
 log "写入 MCP 服务环境"
-CONFIRM_TOKEN="$(openssl rand -hex 32)"
 cat > "$ETC_DIR/server.env" <<EOF
 BT_PANEL_URL=$PANEL_URL
 BT_API_KEY=$API_KEY
@@ -489,10 +527,14 @@ Baota Panel MCP
 OAuth issuer: $ISSUER
 MCP resource: $MCP_URL
 AuthPlane Admin email: $EMAIL
-AuthPlane Admin password: $ADMIN_PASSWORD
 AuthPlane Admin API key: $ADMIN_API_KEY
 MCP high-risk confirmation token: $CONFIRM_TOKEN
 EOF
+if [[ "$USER_CREATED" -eq 1 ]]; then
+  printf 'AuthPlane Admin password: %s\\n' "$ADMIN_PASSWORD" >> /root/baota-panel-mcp-credentials.txt
+else
+  printf 'AuthPlane Admin password: existing account unchanged; installer did not reset it.\\n' >> /root/baota-panel-mcp-credentials.txt
+fi
 chmod 600 /root/baota-panel-mcp-credentials.txt
 FAILED=0
 log "安装完成"
