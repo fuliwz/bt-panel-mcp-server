@@ -41,4 +41,20 @@ assert re.search(r"(?m)^User=authplane\s*$", source), (
     "AuthPlane systemd service must run as authplane"
 )
 
+# AuthPlane admin CLI commands must use the same DB/config as the running service.
+# AuthPlane CLI opens storage directly; it does not call the Admin HTTP server.
+assert "authcli() {" in source, "Installer must define an AuthPlane CLI wrapper"
+assert 'source "$1"' in source, "AuthPlane CLI wrapper must load authserver.env"
+assert "runuser -u authplane" in source, "AuthPlane CLI must run as the authplane service account"
+for command in (
+    "authcli admin dcr set",
+    "authcli admin resource list",
+    "authcli admin resource create",
+    "authcli admin user create",
+):
+    assert command in source, f"AuthPlane CLI call must use service config: {command}"
+assert not re.search(r"(?m)^\\s*authserver admin ", source), (
+    "Found an AuthPlane admin CLI call bypassing the service environment"
+)
+
 print("Deployment installer regression tests passed.")
