@@ -21,6 +21,7 @@ BRANCH="feature/remote-oauth-deploy"
 NGINX_MARKER_BEGIN="# BEGIN BAOTA PANEL MCP REMOTE"
 NGINX_MARKER_END="# END BAOTA PANEL MCP REMOTE"
 FAILED=1
+BACKUP_READY=0
 NGINX_CHANGED=0
 AUTH_WAS_INSTALLED=0
 MCP_WAS_INSTALLED=0
@@ -69,7 +70,7 @@ PY
 rollback(){
   rc=$?
   [[ -n "$TMP" ]] && rm -rf "$TMP" || true
-  if [[ $rc -ne 0 && $FAILED -eq 1 ]]; then
+  if [[ $rc -ne 0 && $FAILED -eq 1 && $BACKUP_READY -eq 1 ]]; then
     log "部署失败，开始恢复原有服务和配置"
     systemctl stop baota-panel-mcp.service 2>/dev/null || true
     systemctl stop authserver.service 2>/dev/null || true
@@ -252,6 +253,7 @@ if [[ "$DATA_EXISTED" -eq 1 ]]; then tar -czf "$BACKUP/data.tgz" -C / var/lib/ba
 if [[ "$AUTH_BIN_EXISTED" -eq 1 ]]; then cp -a /usr/local/bin/authserver "$BACKUP/authserver"; fi
 if [[ "$AUTH_UNIT_EXISTED" -eq 1 ]]; then cp -a /etc/systemd/system/authserver.service "$BACKUP/authserver.service"; fi
 if [[ "$MCP_UNIT_EXISTED" -eq 1 ]]; then cp -a /etc/systemd/system/baota-panel-mcp.service "$BACKUP/baota-panel-mcp.service"; fi
+BACKUP_READY=1
 mkdir -p "$ETC_DIR" "$DATA_DIR"
 chmod 700 "$ETC_DIR" "$DATA_DIR"
 
