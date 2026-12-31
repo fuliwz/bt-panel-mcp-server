@@ -15,7 +15,7 @@ for expected in (
     'https://nodejs.org/download/release/latest-v22.x/SHASUMS256.txt',
 ):
     assert expected in source, f"Missing expected Node.js download logic: {expected}"
-assert r"\${" not in source, "Found escaped shell variable expansion in installer"
+assert "\\${" not in source, "Found escaped shell variable expansion in installer"
 
 # AuthPlane SQLite migrations must run as the same unprivileged account as the
 # systemd service. Otherwise root creates a database the service cannot open.
