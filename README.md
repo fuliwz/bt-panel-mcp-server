@@ -4,7 +4,7 @@
 
 [![npm version](https://img.shields.io/npm/v/bt-panel-mcp-server.svg)](https://www.npmjs.com/package/bt-panel-mcp-server) [![npm downloads](https://img.shields.io/npm/dm/bt-panel-mcp-server.svg)](https://www.npmjs.com/package/bt-panel-mcp-server) [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-[GitHub](https://github.com/SuxyEE/bt-panel-mcp-server) | [npm](https://www.npmjs.com/package/bt-panel-mcp-server) | [宝塔官方 API 文档](https://docs.bt.cn/api/)
+[GitHub](https://github.com/fuliwz/bt-panel-mcp-server) | [npm](https://www.npmjs.com/package/bt-panel-mcp-server) | [宝塔官方 API 文档](https://docs.bt.cn/api/)
 
 ## 能力概览
 
@@ -70,7 +70,7 @@ search_bt_api  ->  get_bt_api_operation  ->  call_bt_api
 | `manage_backups` | 创建或删除网站备份 | 删除后未必可恢复 |
 | `save_nginx_config` | 覆盖站点 Nginx 配置 | 保存后立即影响站点服务 |
 | `save_file` | 覆盖服务器上指定文件 | 可能影响应用运行或泄露敏感内容 |
-| `call_bt_api` | 执行内置官方目录中的任意操作 | 包含删除、重启、升级、证书、容器和数据库等高风险操作 |
+| `call_bt_api` | 执行内置官方目录中的任意操作 | 所有 POST API 调用均需服务器确认码；GET 仍按风险规则判断 |
 
 `BT_API_KEY`、`request_time`、`request_token` 与目录规定的 `action` 不接受 MCP 调用方传入，均由服务端生成或注入。
 
@@ -216,7 +216,7 @@ search_bt_api  ->  get_bt_api_operation  ->  call_bt_api
 
 - `readonly` 不提供写入和官方 API 调用，但 `read_file` 仍能读取指定文件；不要读取无关的 `.env`、私钥或凭据文件。
 - `full` 是权限开关，不是自动授权。执行破坏性操作前应取得针对具体目标的明确许可。
-- `call_bt_api` 只允许调用内置官方目录中的操作，不接受任意 URL、任意 HTTP 方法或用户自定义 `action`。
+- `call_bt_api` 只允许调用内置官方目录中的操作，不接受任意 URL、任意 HTTP 方法或用户自定义 `action`。宝塔常用 POST 请求既包含查询也包含写操作，因此通用接口对所有 POST 请求一律要求 `BT_CONFIRM_TOKEN`；这是有意采用的保守策略。
 - API 目录来自文档，不是目标主机的能力探测。某些 Docker、Java、反向代理、SSL 或商业插件接口在未安装时会失败。
 - HTTPS 默认验证服务端证书。自签名证书需要显式设置 `BT_ALLOW_INSECURE_TLS=true`，此时应确保访问网络可信。
 - API 目录以宝塔 v11.7.0 为基线。低于该版本的面板，通用 API 和高层 MCP 工具默认拒绝调用未加入 `BT_COMPAT_API_ALLOWLIST` 的底层操作；白名单按精确版本号分组，不能跨版本复用。先在同版本测试环境逐项验证路由、参数和结果。
