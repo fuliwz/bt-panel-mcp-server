@@ -553,7 +553,7 @@ EOF
 if [[ "$USER_CREATED" -eq 1 ]]; then
   printf 'AuthPlane Admin password: %s\n' "$ADMIN_PASSWORD" >> /root/baota-panel-mcp-credentials.txt
 else
-  printf 'AuthPlane Admin password: existing account unchanged; installer did not reset it.\\n' >> /root/baota-panel-mcp-credentials.txt
+  printf 'AuthPlane Admin password: existing account unchanged; installer did not reset it.\n' >> /root/baota-panel-mcp-credentials.txt
 fi
 chmod 600 /root/baota-panel-mcp-credentials.txt
 FAILED=0
