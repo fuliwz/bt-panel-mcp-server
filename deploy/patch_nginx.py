@@ -78,8 +78,9 @@ def main():
         )
 
     start, end, block = matches[0]
+    prm_path = "/.well-known/oauth-protected-resource" + args.mcp_path
     if re.search(
-        rf"location\s*=\s*{re.escape(args.mcp_path)}\s*\{{|location\s+\^~\s+/\.well-known/oauth-protected-resource/",
+        rf"location\s*=\s*{re.escape(args.mcp_path)}\s*\{{|location\s*=\s*{re.escape(prm_path)}\s*\{{",
         block,
     ):
         raise SystemExit(
@@ -99,8 +100,8 @@ def main():
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
     }}
-    location ^~ /.well-known/oauth-protected-resource/ {{
-        proxy_pass http://127.0.0.1:{args.mcp_port}/.well-known/oauth-protected-resource/;
+    location = {prm_path} {{
+        proxy_pass http://127.0.0.1:{args.mcp_port}{prm_path};
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-Proto $scheme;
