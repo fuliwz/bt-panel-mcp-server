@@ -180,18 +180,18 @@ ensure_node22(){
     *) die "不支持的 Node.js 架构：$(uname -m)" ;;
   esac
   version="$(curl -fsSL https://nodejs.org/dist/index.json | python3 -c 'import json,sys; data=json.load(sys.stdin); print(next(x["version"] for x in data if x["version"].startswith("v22.") and x.get("lts")))' )"
-  file="node-\${version}-linux-\${arch}.tar.xz"
+  file="node-${version}-linux-${arch}.tar.xz"
   mkdir -p /usr/local/lib/nodejs
-  curl -fL --retry 3 "https://nodejs.org/dist/\${version}/\${file}" -o "/tmp/\${file}"
-  curl -fL --retry 3 "https://nodejs.org/dist/\${version}/SHASUMS256.txt" -o /tmp/node-shasums.txt
-  grep " \${file}$" /tmp/node-shasums.txt > /tmp/node-shasum-selected.txt || die "Node.js SHA256 项目不存在"
+  curl -fL --retry 3 "https://nodejs.org/dist/${version}/${file}" -o "/tmp/${file}"
+  curl -fL --retry 3 "https://nodejs.org/dist/${version}/SHASUMS256.txt" -o /tmp/node-shasums.txt
+  grep " ${file}$" /tmp/node-shasums.txt > /tmp/node-shasum-selected.txt || die "Node.js SHA256 项目不存在"
   (cd /tmp && sha256sum -c node-shasum-selected.txt)
-  tar -xJf "/tmp/\${file}" -C /usr/local/lib/nodejs
-  node_dir="/usr/local/lib/nodejs/node-\${version}-linux-\${arch}"
-  [[ -x "\${node_dir}/bin/node" && -x "\${node_dir}/bin/npm" ]] || die "Node.js 安装文件不完整"
-  NODE_BIN="\${node_dir}/bin/node"
-  NPM_BIN="\${node_dir}/bin/npm"
-  export PATH="\${node_dir}/bin:$PATH"
+  tar -xJf "/tmp/${file}" -C /usr/local/lib/nodejs
+  node_dir="/usr/local/lib/nodejs/node-${version}-linux-${arch}"
+  [[ -x "${node_dir}/bin/node" && -x "${node_dir}/bin/npm" ]] || die "Node.js 安装文件不完整"
+  NODE_BIN="${node_dir}/bin/node"
+  NPM_BIN="${node_dir}/bin/npm"
+  export PATH="${node_dir}/bin:$PATH"
   "$NODE_BIN" -v
   "$NPM_BIN" -v
 }
