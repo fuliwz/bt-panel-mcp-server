@@ -1,8 +1,5 @@
-import crypto from 'node:crypto';
-import express from 'express';
-import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import { authplaneMcpAuth } from '@authplane/mcp';
-import { createMcpServer } from './server.js';
+import { createMcpHttpApp } from './http-app.js';
 
 const host = process.env.MCP_HOST || '127.0.0.1';
 const port = Number(process.env.MCP_PORT || '8100');
@@ -45,43 +42,10 @@ async function createAuthWithRetry() {
 }
 
 const auth = await createAuthWithRetry();
-const app = express();
-app.use(express.json({ limit: '2mb' }));
-app.get(auth.protectedResourceMetadataPath, auth.protectedResourceMetadataHandler);
-
-const sessions = new Map<string, StreamableHTTPServerTransport>();
-
-app.all(resourcePath, auth.bearerAuth, async (req, res) => {
-  try {
-    const sessionIdHeader = req.headers['mcp-session-id'];
-    const sessionId = typeof sessionIdHeader === 'string' ? sessionIdHeader : undefined;
-    let transport = sessionId ? sessions.get(sessionId) : undefined;
-
-    if (sessionId && !transport) {
-      res.status(404).json({ error: 'session_not_found' });
-      return;
-    }
-    if (!sessionId && req.method !== 'POST') {
-      res.status(400).json({ error: 'mcp_session_id_required' });
-      return;
-    }
-
-    if (!transport) {
-      const newId = crypto.randomUUID();
-      transport = new StreamableHTTPServerTransport({
-        sessionIdGenerator: () => newId,
-      });
-      const server = createMcpServer(mode);
-      await server.connect(transport);
-      sessions.set(newId, transport);
-      transport.onclose = () => sessions.delete(newId);
-    }
-
-    await transport.handleRequest(req, res, req.body);
-  } catch (error) {
-    process.stderr.write(`MCP request failed: ${error instanceof Error ? error.stack : String(error)}\n`);
-    if (!res.headersSent) res.status(500).json({ error: 'internal_error' });
-  }
+const { app, closeSessions } = createMcpHttpApp({
+  resourcePath,
+  mode: mode as 'readonly' | 'full',
+  auth,
 });
 
 const httpServer = app.listen(port, host, () => {
@@ -89,9 +53,7 @@ const httpServer = app.listen(port, host, () => {
 });
 
 async function shutdown(): Promise<void> {
-  for (const transport of sessions.values()) {
-    try { await transport.close(); } catch { /* best-effort session cleanup */ }
-  }
+  await closeSessions();
   await new Promise<void>(resolve => httpServer.close(() => resolve()));
   process.exit(0);
 }
