@@ -110,7 +110,7 @@ NODE_BIN="$(command -v node)"
 [[ -x "$NODE_BIN" ]] || die "Node.js 二进制不可执行：$NODE_BIN"
 
 python3 - "$CONFIG" "$SECRETS" <<'PY'
-import json,re,sys
+import json,re,sys,ipaddress
 from urllib.parse import urlsplit
 
 with open(sys.argv[1],encoding="utf-8") as f:
@@ -132,8 +132,11 @@ def parse_url(name, raw, *, require_path=False, root_only=False):
     if u.scheme != "https" or not u.hostname or u.username or u.password or u.query or u.fragment:
         fail(f"{name} 必须是无账号密码、无 query/fragment 的 HTTPS URL")
     host=u.hostname.lower()
-    if not re.fullmatch(r"[a-z0-9.-]+",host) or host.startswith(".") or host.endswith(".") or ".." in host:
-        fail(f"{name} 主机名无效")
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        if not re.fullmatch(r"[a-z0-9.-]+",host) or host.startswith(".") or host.endswith(".") or ".." in host:
+            fail(f"{name} 主机名无效")
     if root_only and u.path not in ("", "/"):
         fail(f"{name} 必须是域名根路径，不能包含子路径")
     if require_path and not re.fullmatch(r"/[A-Za-z0-9._~-]+",u.path):
@@ -234,6 +237,16 @@ MCP_SEGMENT="$(basename "$MCP_PATH")"
 [[ "$EMAIL" != CHANGE_ME && "$EMAIL" == *@* ]] || die "请在 config.json 填写 admin_email"
 [[ -f "$CERT" && -f "$KEY" ]] || die "TLS 证书或私钥不存在"
 [[ -f "$NGINX_CONF" ]] || die "指定的 Nginx vhost 不存在：$NGINX_CONF"
+MCP_DOMAIN="$(python3 - "$MCP_URL" <<'PY'
+import sys
+from urllib.parse import urlsplit
+print(urlsplit(sys.argv[1]).hostname)
+PY
+)"
+openssl x509 -in "$CERT" -noout -checkhost "$MCP_DOMAIN" >/dev/null || die "TLS 证书不包含 MCP/OAuth 域名 $MCP_DOMAIN"
+CERT_PUB="$(openssl x509 -in "$CERT" -pubkey -noout | openssl pkey -pubin -outform DER | sha256sum | awk '{print $1}')"
+KEY_PUB="$(openssl pkey -in "$KEY" -pubout -outform DER -passin pass: | sha256sum | awk '{print $1}')"
+[[ -n "$CERT_PUB" && "$CERT_PUB" == "$KEY_PUB" ]] || die "TLS 证书与私钥不匹配或私钥需要口令"
 
 log "建立备份"
 mkdir -p "$BACKUP_ROOT" "$BACKUP" "$ETC_DIR" "$DATA_DIR" "$LOG_DIR"
@@ -249,9 +262,13 @@ base,key,insecure=sys.argv[1:]
 t=int(time.time())
 token=hashlib.md5((str(t)+hashlib.md5(key.encode()).hexdigest()).encode()).hexdigest()
 data=urllib.parse.urlencode({"request_time":t,"request_token":token}).encode()
-url=base.split("/",3)
-origin=url[0]+"//"+url[2]
-ctx=ssl._create_unverified_context() if insecure=="true" and "127.0.0.1" in origin or insecure=="true" and "localhost" in origin else ssl.create_default_context()
+parsed=urllib.parse.urlsplit(base)
+host=(parsed.hostname or "").lower()
+is_local=host in ("127.0.0.1","localhost","::1")
+if insecure=="true" and not is_local:
+    raise SystemExit("拒绝对非本机宝塔地址关闭 TLS 证书校验")
+ctx=ssl._create_unverified_context() if insecure=="true" and is_local else ssl.create_default_context()
+origin=f"{parsed.scheme}://{parsed.netloc}"
 req=urllib.request.Request(origin+"/system?action=GetSystemTotal",data=data,headers={"Content-Type":"application/x-www-form-urlencoded"})
 try:
     with urllib.request.urlopen(req,context=ctx,timeout=15) as r: payload=r.read()
@@ -446,7 +463,7 @@ systemctl daemon-reload
 
 log "更新 Nginx（带 marker，先备份，nginx -t 失败自动还原）"
 NGINX_CHANGED=1
-python3 "$ROOT/deploy/patch_nginx.py" --conf "$NGINX_CONF" --domain "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["mcp_public_url"].split("/")[2].split(":")[0])' "$CONFIG")" --cert "$CERT" --key "$KEY" --auth-port "$AUTH_PORT" --mcp-port "$MCP_PORT" --mcp-path "$MCP_PATH" --issuer-port "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["oauth_issuer"].split(":")[-1])' "$CONFIG")"
+python3 "$ROOT/deploy/patch_nginx.py" --conf "$NGINX_CONF" --domain "$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["mcp_public_url"].split("/")[2].split(":")[0])' "$CONFIG")" --cert "$CERT" --key "$KEY" --auth-port "$AUTH_PORT" --mcp-port "$MCP_PORT" --mcp-path "$MCP_PATH" --issuer-port "$(python3 -c 'import json,sys;from urllib.parse import urlsplit;print(urlsplit(json.load(open(sys.argv[1]))["oauth_issuer"]).port)' "$CONFIG")"
 nginx -t
 systemctl reload nginx
 
