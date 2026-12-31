@@ -115,7 +115,7 @@ export async function handleGetPanelCompatibility(input: GetPanelCompatibilityIn
       source_revision: '1f8efe62fa9757d71a7259b063bd63e3775e2e3c',
     },
     policy: version.detected
-      ? version.major !== null && version.major < 11
+      ? version.profile === 'below-catalog-baseline'
         ? 'below_catalog_baseline_allowlist_required'
         : 'catalog_baseline_or_newer'
       : 'version_unknown_blocked',
