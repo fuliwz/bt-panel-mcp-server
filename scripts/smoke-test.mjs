@@ -99,7 +99,7 @@ async function main() {
         arguments: { refresh: true },
       })));
       assert.equal(compatibility.panel.version, '11.7.0');
-      assert.equal(compatibility.policy, 'catalog_baseline_match');
+      assert.equal(compatibility.policy, 'catalog_baseline_or_newer');
 
       const definition = JSON.parse(textResult(await fullClient.callTool({
         name: 'get_bt_api_operation',
