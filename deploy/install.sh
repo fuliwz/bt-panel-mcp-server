@@ -145,43 +145,47 @@ trap rollback EXIT
 [[ -f "$CONFIG" && -f "$SECRETS" ]] || die "请先复制 deploy/config.json.example 和 deploy/secrets.json.example 为 config.json / secrets.json"
 chmod 600 "$CONFIG" "$SECRETS"
 need python3; need curl; need tar; need xz; need sha256sum; need systemctl; need nginx; need git; need openssl
+# Validate all user-controlled configuration before installing software or touching services.
+python3 "$ROOT/deploy/validate_config.py" "$CONFIG" "$SECRETS"
+
+NODE_BIN=""
+NPM_BIN=""
 ensure_node22(){
   local major=0 arch version file node_dir
   if command -v node >/dev/null 2>&1; then
     major="$(node -p 'Number(process.versions.node.split(".")[0])' 2>/dev/null || echo 0)"
   fi
   if [[ "$major" -ge 22 ]] && command -v npm >/dev/null 2>&1; then
+    NODE_BIN="$(command -v node)"
+    NPM_BIN="$(command -v npm)"
     log "Node.js $(node -v) 已满足要求"
     return
   fi
-  log "安装官方 Node.js 22 LTS"
+  log "安装独立 Node.js 22 LTS（不替换系统已有 node/npm 命令）"
   case "$(uname -m)" in
     x86_64|amd64) arch="x64" ;;
     aarch64|arm64) arch="arm64" ;;
     *) die "不支持的 Node.js 架构：$(uname -m)" ;;
   esac
   version="$(curl -fsSL https://nodejs.org/dist/index.json | python3 -c 'import json,sys; data=json.load(sys.stdin); print(next(x["version"] for x in data if x["version"].startswith("v22.") and x.get("lts")))' )"
-  file="node-${version}-linux-${arch}.tar.xz"
+  file="node-\${version}-linux-\${arch}.tar.xz"
   mkdir -p /usr/local/lib/nodejs
-  curl -fL --retry 3 "https://nodejs.org/dist/${version}/${file}" -o "/tmp/${file}"
-  curl -fL --retry 3 "https://nodejs.org/dist/${version}/SHASUMS256.txt" -o /tmp/node-shasums.txt
-  grep " ${file}$" /tmp/node-shasums.txt > /tmp/node-shasum-selected.txt || die "Node.js SHA256 项目不存在"
+  curl -fL --retry 3 "https://nodejs.org/dist/\${version}/\${file}" -o "/tmp/\${file}"
+  curl -fL --retry 3 "https://nodejs.org/dist/\${version}/SHASUMS256.txt" -o /tmp/node-shasums.txt
+  grep " \${file}$" /tmp/node-shasums.txt > /tmp/node-shasum-selected.txt || die "Node.js SHA256 项目不存在"
   (cd /tmp && sha256sum -c node-shasum-selected.txt)
-  tar -xJf "/tmp/${file}" -C /usr/local/lib/nodejs
-  node_dir="/usr/local/lib/nodejs/node-${version}-linux-${arch}"
-  [[ -x "${node_dir}/bin/node" && -x "${node_dir}/bin/npm" ]] || die "Node.js 安装文件不完整"
-  ln -sfn "${node_dir}/bin/node" /usr/local/bin/node
-  ln -sfn "${node_dir}/bin/npm" /usr/local/bin/npm
-  ln -sfn "${node_dir}/bin/npx" /usr/local/bin/npx
-  hash -r
-  node -v
-  npm -v
+  tar -xJf "/tmp/\${file}" -C /usr/local/lib/nodejs
+  node_dir="/usr/local/lib/nodejs/node-\${version}-linux-\${arch}"
+  [[ -x "\${node_dir}/bin/node" && -x "\${node_dir}/bin/npm" ]] || die "Node.js 安装文件不完整"
+  NODE_BIN="\${node_dir}/bin/node"
+  NPM_BIN="\${node_dir}/bin/npm"
+  export PATH="\${node_dir}/bin:$PATH"
+  "$NODE_BIN" -v
+  "$NPM_BIN" -v
 }
 ensure_node22
-NODE_BIN="$(command -v node)"
-[[ -x "$NODE_BIN" ]] || die "Node.js 二进制不可执行：$NODE_BIN"
+[[ -x "$NODE_BIN" && -x "$NPM_BIN" ]] || die "Node.js / npm 二进制不可执行"
 
-python3 "$ROOT/deploy/validate_config.py" "$CONFIG" "$SECRETS"
 PANEL_URL="$(json panel_url)"
 MCP_URL="$(json mcp_public_url)"
 ISSUER="$(json oauth_issuer)"
@@ -459,8 +463,8 @@ RELEASE="$APP_DIR/releases/$STAMP"
 mkdir -p "$RELEASE"
 git clone --depth 1 --branch "$BRANCH" "$REPO_URL" "$RELEASE/src"
 cd "$RELEASE/src"
-npm ci
-npm test
+"$NPM_BIN" ci
+"$NPM_BIN" test
 mkdir -p "$RELEASE/app"
 cp -a package.json package-lock.json tsconfig.json src dist "$RELEASE/app/"
 chown -R baotamcp:baotamcp "$RELEASE"
