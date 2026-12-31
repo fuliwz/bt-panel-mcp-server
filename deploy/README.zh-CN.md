@@ -27,7 +27,7 @@
   "7.7.0": ["site/AddSite", "data/getData"]
 }
 ```
-不同面板版本必须分开配置；不支持通配符，不要把一个版本的验证结果套用到另一个版本。
+不同面板版本必须分开配置；不支持通配符，不要把一个版本的验证结果套用到另一个版本。少数内置封装动作未列在 369 项目录中，但使用同样的精确 `模块/动作` 标识单独保护，例如域名解绑 `site/DelDomain`、备份删除 `site/DelBackup`；仅在相同面板版本验证后添加。
 5. 运行：`sudo bash deploy/install.sh`。
 
 安装器会检查 Nginx vhost、证书、systemd、端口及宝塔 API 连通性；创建隔离的 authplane / baotamcp 服务账户；下载固定版本 AuthPlane 并校验 SHA256；创建 OAuth Resource 与管理员；构建项目；配置 Nginx；最后检查服务与 OAuth 元数据。
